@@ -34,8 +34,12 @@ How to check the result.
 
 ## Questions
 
-<!-- A question is a top-level "- [ ] Qn: ..." line with nested "- [ ] option"
-lines. The user answers by checking options and then the question line. -->
+<!-- A question is a top-level "- [ ] Qn: ..." line holding the decision
+in one sentence. Nested under it: a "- Context:" line, then any options as
+"- [ ]" lines, one marked "(recommended)", and last "- [ ] Something else,
+or talk it through (write below)". Answer on a nested line, which wins
+over a checked option, then check the question line. A follow-up is a new
+top-level Qna after it. -->
 
 ## Handoff
 

@@ -119,11 +119,13 @@ A worker that needs a decision writes it in the note and stops:
 ## Questions
 
 - [ ] Q1: Which session store?
+  - Context: sessions must survive a deploy, and the app already runs Postgres.
+  - [ ] Postgres (recommended): no new service to run
   - [ ] Redis
-  - [ ] Postgres
+  - [ ] Something else, or talk it through (write below)
 ```
 
-The worker also runs `fleet report csv-export blocked "<the question>"`, so the orchestrator hears about it. Answer by checking an option and then the question line. The worker has stopped and gets no new turn until a message arrives, so tell it:
+The worker also runs `fleet report csv-export blocked "<the question>"`, so the orchestrator hears about it. Answer on a nested line, such as `  - Postgres, with a cleanup job for expired rows`, checking an option or not, and then check the question line. The written answer wins over a checked option. To ask the worker something back, check `Something else`, write the question, and check the question line. The worker replies and opens a follow-up question. The worker has stopped and gets no new turn until a message arrives, so tell it:
 
 - `fleet answer csv-export` sends `Questions in csv-export are answered: re-read <path>` to the worker. It refuses unless the worker is still on csv-export, its seat is in state `question`, and no question in the note is left open.
 - In nvim, saving a task note runs `fleet answer` for it. Answering in the notes pane and saving is enough. A save that doesn't meet those conditions does nothing and shows nothing, so ordinary edits are unaffected.
@@ -132,7 +134,7 @@ The orchestrator may run `fleet answer` too. Edits made outside nvim need `fleet
 
 ### Results that need approval
 
-A research or planning task ends with your decision. The orchestrator sets `approve: yes` on such a task, and on any task you say needs sign-off. Its worker finishes the work and the Handoff, writes the questions the result leaves under `## Questions`, each naming who answers it, and runs `fleet report csv-export review "<the result>"`. fleet then:
+A research or planning task ends with your decision. The orchestrator sets `approve: yes` on such a task, and on any task you say needs sign-off. Its worker finishes the work and the Handoff, writes the questions the result leaves under `## Questions`, and runs `fleet report csv-export review "<the result>"`. fleet then:
 
 1. refuses while todos are unchecked
 2. adds an approval question, last under `## Questions`, replacing any earlier one:

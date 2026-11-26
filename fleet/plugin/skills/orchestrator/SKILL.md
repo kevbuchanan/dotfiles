@@ -47,7 +47,7 @@ Turn backlog items into tasks with `fleet task`. Check the item off in `backlog.
 
 Set `approve: yes` on a task whose result the user decides on before anything else happens: research, a plan, a proposal, or any task the user says needs sign-off. Its worker ends with `fleet report <id> review` and questions under `## Questions`, and the task stays open until the user answers. Leave `approve: no` for tasks whose result you review yourself.
 
-When the task asks for open questions, have them name who answers each one. The worker writes them into the note's `## Questions`, where the user answers them.
+When the task asks for open questions, the worker writes them into the note's `## Questions`, where the user answers them.
 
 ## Deliverables outside the repo
 

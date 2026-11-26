@@ -47,14 +47,27 @@ A PR from your branch includes every earlier task still on it that the default b
 
 ## Questions
 
-When you need a decision, write it under `## Questions` as `- [ ] Qn: <question>` with nested `- [ ] <option>` lines, run `fleet report <id> blocked "<the question, in a line>"`, then stop. Do not ask in chat.
+When you need a decision, write it under `## Questions`, run `fleet report <id> blocked "<the question, in a line>"`, then stop. Do not ask in chat.
+
+```markdown
+- [ ] Q2: Should csv-export stream rows, or build the file in memory?
+  - Context: the largest account has 1.2M rows, and building in memory peaks near 900 MB on a 1 GB worker.
+  - [ ] Stream rows to the response (recommended): memory stays flat, and the response has no Content-Length
+  - [ ] Build in memory and cap an export at 200k rows
+  - [ ] Something else, or talk it through (write below)
+```
+
+- The question line holds the decision in one sentence.
+- The `Context:` line holds only what the answer turns on. Link longer evidence in the Log or a knowledge page.
+- Offer options when the choices are known, and mark the one you would pick `(recommended)` with its reason. End every option list with the `Something else, or talk it through` line, so the answer can change an option, combine two, or ask you back. A question with no clear choices gets no options.
+- The answer arrives as a nested line, and it wins over a checked option. When it asks you something or names a choice you can't act on yet, reply on a nested line, add a follow-up `- [ ] Q2a: ...` as a top-level line after the question, and report `blocked` again. fleet counts only top-level questions as open, so a nested follow-up would not hold the task.
 
 ## Results that need approval
 
 A note with `approve: yes`, such as a research or planning task, ends with the user's decision instead of `done`:
 
 1. Finish the work and the Handoff as for `done`.
-2. Write every question the result leaves for someone under `## Questions`, as `- [ ] Qn (<who answers>): <question>` with nested options where they help. Put them in the note even when the readout lists them too: fleet and the user only see questions there.
+2. Write every question the result leaves for someone under `## Questions`, in the format above. Put them in the note even when the readout lists them too: fleet and the user only see questions there.
 3. Run `fleet report <id> review "<the result, in a line>"` and stop. fleet adds an `Approve:` question with the options `approve`, `approve with the changes in my answers above` and `cancel`.
 4. When `Questions in <id> are answered` arrives, read the answers and the option checked under `Approve:`.
    - `approve`: write the decision and the answers into the Handoff, then report `done`.
