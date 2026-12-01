@@ -584,6 +584,10 @@ function renderDiff() {
       enableLineSelection: true,
       enableGutterUtility: true,
       lineHoverHighlight: "both",
+      // The library's negative right margin on the + button pushes it past
+      // the line-number cell, over the start of the code. Moving the button
+      // left by half its width keeps the code clear.
+      unsafeCSS: "[data-utility-button] { transform: translateX(-50%); }",
       // The library keeps the clicked lines selected and pins the + button to
       // the selection's last line, so a later click on + would comment on the
       // same lines. Clearing the selection once the click finishes lets the +
