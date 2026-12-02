@@ -138,6 +138,28 @@ You MUST:
 - End a paragraph flat, or with what the next paragraph needs. Delete a
   closing aphorism that restates the paragraph. The reader stops at a
   sentence that cannot be argued with.
+- Place a modifier next to the word it modifies. An ordering or time phrase
+  ("first", "before any other", "the same day") goes beside its verb, never
+  at the end of a clause about something else.
+- Give a verb one object. "Gives the invoices it reads the account's tax
+  ID" makes the reader find where the first object ends. Use a
+  preposition: "copies the tax ID to each invoice it finds."
+- Use at most one relative clause (whose, that, which, or an implied
+  "it reads") per sentence.
+- Use the literal verb for what the code does: query, fetch, copy, write,
+  skip. "Reaches", "reads" and "gives" are shorthand for an operation the
+  reader cannot see.
+- Join clauses with "and" only when they share a subject and a single
+  effect. Two effects are two sentences.
+- Reread any sentence over 25 words once, at reading speed. If any part
+  needed a second pass, split it.
+
+Worked example. Before: "The nightly invoice sync (sync_invoices) now
+reaches the accounts whose billing contact is already known before any
+other, and gives the invoices it reads the account's tax ID the same day."
+After: "The nightly invoice sync (`sync_invoices`) processes accounts with
+a known billing contact first. It copies the account's tax ID to each
+invoice it finds, on the same day."
 
 ## Self-sufficient text
 
