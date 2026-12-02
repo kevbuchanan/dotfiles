@@ -7,7 +7,7 @@ You MUST:
   descriptions alike.
 - Keep out references to in-flight work: other MRs, unmerged branches,
   open questions tracked elsewhere. A doc reads as if the reader has no
-  history with it.
+  history with it. PR and MR descriptions follow their own section below.
 - Reframe a cautionary paragraph from "the mistake that was made" to "the
   trap to avoid".
 - Re-verify counts, line citations, and the MR description after any
@@ -16,17 +16,33 @@ You MUST:
   design doc, move anchors to a closing References section: ticket keys,
   MR numbers, SHAs, URLs, paths with line numbers, and dates of events. One
   entry per named thing, the name the prose uses in bold, then the
-  identifiers verbatim, separated by semicolons. MR descriptions, ticket
-  descriptions and commit bodies carry a `Refs: ABC-123, !45, ab4d67b`
-  trailer instead. An anchor stays inline when the reader acts on it in the
-  next sentence: a command to run, a file to open, or the identifiers a
-  responder needs to reproduce a problem. Chat replies and reviews keep
+  identifiers verbatim, separated by semicolons. Ticket descriptions and
+  commit bodies carry a `Refs: ABC-123, !45, ab4d67b` trailer instead. PR
+  and MR descriptions link inline, per their own section below. An anchor
+  stays inline when the reader acts on it in the next sentence: a command
+  to run, a file to open, or the identifiers a responder needs to
+  reproduce a problem. Chat replies and reviews keep
   `file:line` inline.
 
 Exception: artifacts whose purpose is to record a point in time, such as a
 dated decision note, meeting notes, a design-doc section whose subject is
 the finding itself, or a requirements checklist marking items done. Date
 those entries.
+
+## PR and MR descriptions
+
+A reviewer reads the description once, beside the diff, and acts on it.
+You MUST:
+
+- Link each anchor inline, in the sentence that mentions it: the ticket,
+  a related PR or MR, an RFC or design-doc section, a commit, a file. Make
+  each one a link the reviewer can click.
+- Name the in-flight work this change depends on or unblocks: the MR that
+  merges first, the follow-up that finishes the job, the open question
+  that holds a decision. Link it and give its state: "merges after
+  [!45](...), still open".
+- State what the change does now. The branch's own history stays out: no
+  "the second commit fixes", no "an earlier version did".
 
 ## Writing style
 
