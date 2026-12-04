@@ -196,6 +196,8 @@ Where follow-up goes depends on whether the worker has been cleared from the tas
 
 The worker works the new items, updates Handoff and reports `done` again. Saving a note does not bump the worker, because a save often comes mid-edit. Bump once the follow-up is written.
 
+`:FleetClear` and `:FleetAbandon` in nvim close a task from its note. Each runs `fleet clear` or `fleet abandon` on the seat that holds the task now. A note's `worker:` may name a seat that has since moved on to another task, so these commands don't use it. `:FleetAbandon` asks before it runs. Both save the note first and reload it afterward, since fleet writes `end:`, `closed:` and `status:` into it. With an argument, each takes a task id or a seat, and with none, it finds the task the way `:FleetBump` does.
+
 **After `fleet clear`:** the task is closed. Its End is recorded and its worker's context is gone. Put follow-up in a new task that starts from the closed one:
 
 - `fleet task csv-export-2 --from csv-export` creates csv-export-2 with `follows: csv-export` in its frontmatter, csv-export's Scope and Verify sections, and a Goal that links csv-export's note and says to read its Handoff first. A title after the id replaces the default `follow-up to csv-export`. It refuses a source that's still open, since a follow-up starts after the earlier task closes; add the work to that note and bump it.
@@ -312,7 +314,7 @@ Two views show task notes' state, both through public APIs, from the frontmatter
 
 ```
 fleet shop  3 tasks
-<CR> open  d diff page  D side by side  t terminal diff  b bump  f follow-up  a archived  r refresh  q close   (age from created)
+<CR> open  d diff page  D side by side  t terminal diff  b bump  f follow-up  c clear  X abandon  a archived  r refresh  q close   (age from created)
 
 ? blocked   search-index          w2           1/3 ?1   2d       search index
 ~ progress  csv-export            w3 waiting   0/1      0d       cart export
@@ -321,7 +323,7 @@ fleet shop  3 tasks
 
 - **Columns:** status with its icon (drawn as `?`, `~` and `*` here), task id, worker with the seat's live state from tmux, todos with open questions, a PR mark, the task's age in days from `created:`, and the note's title. Archived tasks, with `a`, are marked `[archived]`.
 - **Order:** error, then blocked and review, then progress and assigned come before done.
-- **Keys:** `<CR>` opens the note in the window the board came from, `d` opens the task's changes in the diff page as `:FleetDiff` does, or the unified diff in a terminal tab once the task is closed and takes no more review comments, `D` the side-by-side diffview, `t` always the unified diff, `b` bumps its worker, `f` opens the note and runs `:FleetFollowUp`, `a` toggles archived tasks, `r` refreshes and `q` closes.
+- **Keys:** `<CR>` opens the note in the window the board came from, `d` opens the task's changes in the diff page as `:FleetDiff` does, or the unified diff in a terminal tab once the task is closed and takes no more review comments, `D` the side-by-side diffview, `t` always the unified diff, `b` bumps its worker, `f` opens the note and runs `:FleetFollowUp`, `c` runs `:FleetClear` on the task, `X` runs `:FleetAbandon`, `a` toggles archived tasks, `r` refreshes and `q` closes.
 - **Which fleet:** with no name, the board uses the fleet of the note in the current buffer, or of the current tmux session. Names complete from `fleet ls`.
 - **Refreshing:** it redraws when a note of that fleet is saved, and every five seconds while it's visible, because seat states live in tmux and change without a file write.
 
@@ -571,7 +573,7 @@ hooks/register            SessionStart hook: fleet signal start with the session
 hooks/session-end         SessionEnd hook: fleet signal end with Claude Code's reason
 hooks/todo-check          Stop hook: fleet signal stop, and blocks the stop with fleet's answer
 hooks/task-progress       counts done todos, total todos and open questions
-nvim/plugin/fleet.lua     :FleetDiff, :FleetDiffTerm, :FleetBump, :FleetFollowUp, :FleetAssign, :FleetComment, :FleetPair, :FleetShell, :FleetBoard and the save hook, linked into ~/.config/nvim/plugin
+nvim/plugin/fleet.lua     :FleetDiff, :FleetDiffTerm, :FleetBump, :FleetFollowUp, :FleetAssign, :FleetClear, :FleetAbandon, :FleetComment, :FleetPair, :FleetShell, :FleetBoard and the save hook, linked into ~/.config/nvim/plugin
 nvim/lua/fleet/           note.lua (frontmatter reader), tree.lua (nvim-tree decorator and
                           cursor details), board.lua (:FleetBoard), review.lua
                           (:FleetComment) and actions.lua,

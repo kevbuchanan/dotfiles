@@ -30,8 +30,16 @@
 --                       `fleet assign`. With no seat, fleet picks the worker
 --                       of the task the note follows when it is free, and
 --                       otherwise the lowest-numbered free worker.
---   :FleetBoard [fleet] list a fleet's tasks, with keys to open, diff, bump
---                       and follow up; see fleet/board.lua.
+--   :FleetClear [task | seat]
+--                       `fleet clear` on the seat that holds the task: close
+--                       it, record its end and /clear the seat. With no
+--                       argument, as :FleetBump.
+--   :FleetAbandon [task | seat]
+--                       `fleet abandon` on the seat that holds the task,
+--                       after asking: close it as abandoned from any state.
+--                       With no argument, as :FleetBump.
+--   :FleetBoard [fleet] list a fleet's tasks, with keys to open, diff, bump,
+--                       follow up, clear and abandon; see fleet/board.lua.
 --   :[range]FleetComment [text]
 --                       add a review comment on the line or range under the
 --                       cursor to the task's note, as a "Review <path>:<line>"
@@ -135,6 +143,16 @@ vim.api.nvim_create_user_command("FleetBump", function(o)
 end, { nargs = "?", desc = "Tell a fleet task's worker its note has new work", complete = complete_targets })
 
 vim.keymap.set("n", "<Leader>b", "<cmd>FleetBump<cr>", { desc = "fleet bump for this task" })
+
+for verb, desc in pairs({
+  Clear = "Close a fleet task with fleet clear on the seat that holds it",
+  Abandon = "Close a fleet task as abandoned, on the seat that holds it",
+}) do
+  vim.api.nvim_create_user_command("Fleet" .. verb, function(o)
+    local fleet, target = command_target(o)
+    if target then actions.close(fleet, target, verb:lower()) end
+  end, { nargs = "?", desc = desc, complete = complete_targets })
+end
 
 -- The tasks folder of the note in the current buffer: the nearest folder
 -- named tasks above it, which reaches it from tasks/archive/<month>/; else

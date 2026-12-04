@@ -73,7 +73,7 @@ local function render(buf)
 
   local lines = {
     "fleet " .. b.fleet_board .. "  " .. #tasks .. " tasks" .. (b.fleet_board_archived and " (with archived)" or ""),
-    "<CR> open  d diff page  D side by side  t terminal diff  b bump  f follow-up  a archived  r refresh  q close   (age from created)",
+    "<CR> open  d diff page  D side by side  t terminal diff  b bump  f follow-up  c clear  X abandon  a archived  r refresh  q close   (age from created)",
     "",
   }
   local marks = {}
@@ -177,6 +177,8 @@ function M.open(fleet)
     open_note(buf, t)
     vim.cmd("FleetFollowUp")
   end)
+  map("c", function(t) actions.close(fleet, t.task, "clear") end)
+  map("X", function(t) actions.close(fleet, t.task, "abandon") end)
   vim.keymap.set("n", "a", function()
     vim.b[buf].fleet_board_archived = not vim.b[buf].fleet_board_archived
     render(buf)

@@ -719,10 +719,28 @@ test_nvim_follow_up() {
   check "w2 gets the task" within 3 received w2 "Task delta-2: read $(note delta-2)"
   todos delta-2 '[x] the follow-up work'
   tmux set -p -t $(pane w2) @agent_state idle
-  fleet clear w2 > /dev/null
+  nv $(note delta-2) FleetClear
+  eq "FleetClear frees the seat" "$(popt w2 @agent_task)" ""
+  eq "FleetClear records the end" "$(field $(note delta-2) end)" $(git -C $(wt w2) rev-parse HEAD)
+  check "w2 registers again" within 5 eval "[[ \$(popt w2 @agent_state) == idle ]]"
   nv $(note delta) FleetFollowUp
   check "a taken follow-up doesn't block a new one" test -f $(note delta-3)
   rm $(note delta-3)
+}
+
+# :FleetAbandon asks first, and closes the task on the seat that holds it
+test_nvim_abandon() {
+  fleet task nvab abandon me > /dev/null
+  todos nvab '[ ] work'
+  check "fleet assign w2 nvab" fleet assign w2 nvab
+  nv $(note nvab) 'lua vim.fn.confirm = function() return 2 end' FleetAbandon
+  eq "a cancelled FleetAbandon keeps the task" "$(popt w2 @agent_task)" nvab
+  nv $(note nvab) 'lua vim.fn.confirm = function() return 1 end' FleetAbandon
+  eq "FleetAbandon frees the seat" "$(popt w2 @agent_task)" ""
+  eq "the note is abandoned" "$(field $(note nvab) status)" abandoned
+  check "w2 registers again" within 5 eval "[[ \$(popt w2 @agent_state) == idle ]]"
+  nv $(note nvab) 'lua vim.fn.confirm = function() return 1 end' FleetAbandon
+  eq "FleetAbandon on a task no seat holds changes nothing" "$(field $(note nvab) status)" abandoned
 }
 
 # a task in the fleet's second repo: its own worktree, base, diff, close and pair
@@ -912,6 +930,7 @@ run_test test_abandon
 run_test test_archive
 run_test test_review
 run_test test_nvim_follow_up
+run_test test_nvim_abandon
 run_test test_multi_repo
 run_test test_start
 run_test test_migrate

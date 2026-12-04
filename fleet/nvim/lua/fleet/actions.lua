@@ -122,6 +122,45 @@ function M.diffview(fleet, target)
   vim.t.fleet_target = target
 end
 
+-- The seat that holds a task now, or nil
+function M.holder(fleet, task)
+  local args = { "tmux", "list-panes", "-s", "-F", "#{@agent_seat}\t#{@agent_task}" }
+  if fleet then vim.list_extend(args, { "-t", "=" .. fleet .. ":" }) end
+  for line in vim.gsplit(sh(args) or "", "\n", { trimempty = true }) do
+    local seat, held = unpack(vim.split(line, "\t"))
+    if held == task and seat:match("^w%d+$") then return seat end
+  end
+  return nil
+end
+
+-- Closes the task a target names with `fleet clear` or `fleet abandon`, on
+-- the seat that holds it now. A note's worker: may have moved on to another
+-- task since, and closing through it would close that one. Abandon asks
+-- first. The open note is saved before and reloaded after, since fleet
+-- writes end, closed and status into it on disk.
+function M.close(fleet, target, verb)
+  local task = M.task(fleet, target)
+  local seat = target:match("^w%d+$") and target or M.holder(fleet, target)
+  if not (task and seat) then
+    vim.notify("fleet: no seat holds " .. target .. ", so there is nothing to " .. verb, vim.log.levels.ERROR)
+    return
+  end
+  if verb == "abandon" then
+    local msg = ("Abandon %s on %s? It closes the task as abandoned."):format(task, seat)
+    if vim.fn.confirm(msg, "&Abandon\n&Cancel", 2) ~= 1 then return end
+  end
+  local meta = note.buffer()
+  if meta and meta.task == task then vim.cmd("silent update") end
+  vim.system(fleet_cmd(fleet, verb, seat), { text = true }, function(r)
+    vim.schedule(function()
+      local out = vim.trim((r.stdout or "") .. (r.stderr or ""))
+      if out == "" and r.code == 0 then out = ("cleared %s on %s"):format(task, seat) end
+      vim.notify(out, r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
+      vim.cmd("checktime")
+    end)
+  end)
+end
+
 -- Runs a fleet command in the background and reports its output.
 function M.run(fleet, ...)
   vim.system(fleet_cmd(fleet, ...), { text = true }, function(r)
