@@ -4,6 +4,7 @@ import { basename, join, resolve } from "@std/path"
 import { agentNamed } from "../agent/agent.ts"
 import { asPane, isFlag, NEW_FLAGS, type Pane, type Settings } from "../types.ts"
 import { Fleet, home, isFleet, opt, root, setOpt, statedir, target, tmux } from "../fleet.ts"
+import * as note from "../note.ts"
 import {
   die,
   exists,
@@ -19,6 +20,7 @@ import {
   removeIfAny,
   run,
   shq,
+  sleep,
   succeeds,
   test,
   tilde,
@@ -284,7 +286,52 @@ export async function create(args: string[]) {
   }
 
   await agent.started(fleet, dir)
+  await reclaim(fleet)
   await attach(name)
+}
+
+// What a worker is told when its session restarts on a task it holds
+export const resumed = (id: string, path: string) =>
+  `Task ${id}: your session restarted. Read ${path} and continue from its Todo and Log.`
+
+// A fleet started again after its tmux session ended, such as on a reboot or
+// after fleet kill, has seats that hold no task while open notes still name
+// them. Each seat takes its task back, with the note's base and branch, and
+// is told to continue once its session can take messages.
+async function reclaim(fleet: Fleet) {
+  const seats = await fleet.seats()
+  const taken = new Map<string, { pane: Pane; id: string; path: string }>()
+  for (const path of note.open(fleet.notes)) {
+    if (note.get(path, "end")) continue
+    const seat = fleet.seatOf(note.get(path, "worker"))
+    if (!seat) continue
+    const id = basename(path, ".md")
+    const pane = seats.find((s) => s.seat === seat)?.pane
+    if (!pane) {
+      warn(
+        `${id} is open on ${seat}, and this fleet has no ${seat}; start it with more workers to continue ${id}`,
+      )
+      continue
+    }
+    const other = taken.get(seat)
+    if (other) {
+      warn(`${other.id} and ${id} are both open on ${seat}; ${seat} continues ${other.id}`)
+      continue
+    }
+    taken.set(seat, { pane, id, path })
+    await setOpt(pane, "@agent_task", id)
+    await tmux("select-pane", "-t", pane, "-T", `${fleet.name}-${seat}: ${id}`)
+  }
+  const deadline = Date.now() + 60_000
+  for (const [seat, { pane, id, path }] of taken) {
+    while (!(await fleet.agent.ready(pane)) && Date.now() < deadline) await sleep(500)
+    if (!(await fleet.agent.ready(pane))) {
+      warn(`${seat} did not start within a minute; it holds ${id}, so run fleet bump ${id} once it is up`)
+      continue
+    }
+    await fleet.post({ pane, skill: "worker" }, resumed(id, path))
+    print(`put ${id} back on ${seat}`)
+  }
 }
 
 const pad = (text: string, width: number) => text.padEnd(width)

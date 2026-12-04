@@ -27,8 +27,9 @@
 --                       T3-3 after T3-2. With no id, a follow-up no worker
 --                       has taken yet opens instead; ! creates another.
 --   :FleetAssign [seat] from a task note with its Todo filled in, run
---                       `fleet assign`. The seat defaults to the worker of
---                       the task the note follows.
+--                       `fleet assign`. With no seat, fleet picks the worker
+--                       of the task the note follows when it is free, and
+--                       otherwise the lowest-numbered free worker.
 --   :FleetBoard [fleet] list a fleet's tasks, with keys to open, diff, bump
 --                       and follow up; see fleet/board.lua.
 --   :[range]FleetComment [text]
@@ -209,19 +210,12 @@ vim.api.nvim_create_user_command("FleetAssign", function(o)
     vim.notify("FleetAssign: " .. meta.task .. " has no unchecked todos; fill in its Todo list first", vim.log.levels.ERROR)
     return
   end
-  local seat = o.args ~= "" and o.args or nil
-  if not seat and (meta.follows or "") ~= "" then
-    local dir = tasks_dir()
-    local prev = dir .. "/" .. meta.follows .. ".md"
-    if vim.fn.filereadable(prev) == 0 then prev = vim.fn.glob(dir .. "/archive/**/" .. meta.follows .. ".md", false, true)[1] end
-    seat = prev and ((note.summary(prev) or {}).worker or ""):match("%-(w%d+)$")
-  end
-  if not seat then
-    vim.notify("FleetAssign: name a seat; " .. meta.task .. " follows no task with a worker", vim.log.levels.ERROR)
-    return
-  end
   vim.cmd("silent update")
-  actions.run(meta.fleet, "assign", seat, meta.task)
+  if o.args ~= "" then
+    actions.run(meta.fleet, "assign", o.args, meta.task)
+  else
+    actions.run(meta.fleet, "assign", meta.task)
+  end
 end, {
   nargs = "?",
   desc = "Assign this fleet task note to a worker seat",

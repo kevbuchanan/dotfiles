@@ -26,7 +26,7 @@ import {
   warn,
   writeAtomic,
 } from "../run.ts"
-import { borders, launchLine } from "./lifecycle.ts"
+import { borders, launchLine, resumed } from "./lifecycle.ts"
 import { fetchOrigin, sync } from "./diff.ts"
 import { defaultBranch } from "../git.ts"
 import * as wip from "../wip.ts"
@@ -161,22 +161,23 @@ export async function task(fleet: Fleet, args: string[]) {
 }
 
 export async function assign(fleet: Fleet, args: string[]) {
-  const usage = "usage: fleet assign [--no-sync] <seat> <task id>"
+  const usage = "usage: fleet assign [--no-sync] [<seat>] <task id>"
   let doSync = true
   if (args[0] === "--no-sync") {
     doSync = false
     args = args.slice(1)
   }
-  const seat = args[0] || die(usage)
-  const id = args[1] || die(usage)
-  if (!isWorker(seat)) die(`only worker seats take tasks: ${seat}`)
+  if (!args.length || args.length > 2) die(usage)
+  const [named, id] = args.length === 2 ? args : ["", args[0]]
+  if (named && !isWorker(named)) die(`only worker seats take tasks: ${named}`)
   needId(id)
   const path = note.path(fleet.notes, id)
   if (path.includes("/archive/")) {
     die(`${id} is archived; put follow-up work in a new task, such as fleet task ${id}-2 --from ${id}`)
   }
-  const pane = await fleet.pane(seat)
   if (!isFile(path)) die(`no task note ${path}`)
+  const seat = named || await freeSeat(fleet, path)
+  const pane = await fleet.pane(seat)
   await fleet.needIdle(pane, seat)
   await fleet.needReady(pane)
   // reassigning would overwrite base, and `fleet diff` would lose the closed work
@@ -189,6 +190,10 @@ export async function assign(fleet: Fleet, args: string[]) {
   if (held) die(`${seat} still holds ${held}; fleet clear ${seat} first`)
   const holder = (await fleet.seats()).find((s) => s.task === id)
   if (holder) die(`${holder.seat} already holds ${id}`)
+  // an open task with a worker lost its seat, such as after the tmux server
+  // died; reassigning would overwrite base and drop that work from `fleet diff`
+  const worker = fleet.seatOf(note.get(path, "worker"))
+  if (worker) die(`${id} is still open on ${worker}; fleet bump ${id} puts it back there`)
 
   // A follow-up builds on the earlier task's code; check it before touching
   // the worktree, so a refusal leaves nothing changed
@@ -258,6 +263,26 @@ export async function assign(fleet: Fleet, args: string[]) {
   await tmux("select-pane", "-t", pane, "-T", `${fleet.name}-${seat}: ${id}`)
   const where = repo && repo !== fleet.repo ? ` It works in ${repo}, in your worktree ${worktree}.` : ""
   await fleet.post({ pane, skill: "worker" }, `Task ${id}: read ${path}.${where}`)
+  if (!named) print(`assigned ${id} to ${seat}`)
+}
+
+// The seat an assign that names none takes: the worker of the task the note
+// follows, whose branch has that work, when it is free, and otherwise the
+// lowest-numbered free worker. A free worker is idle, can take messages and
+// holds no task. Two such assigns run at once can pick the same seat, so
+// callers that assign in parallel, such as the orchestrator, name seats.
+async function freeSeat(fleet: Fleet, path: string): Promise<string> {
+  const free: string[] = []
+  for (const { pane, seat, task } of await fleet.seats()) {
+    if (!isWorker(seat) || task) continue
+    if ((await readState(pane)) !== "idle" || !(await fleet.agent.ready(pane))) continue
+    free.push(seat)
+  }
+  free.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+  const follows = note.get(path, "follows")
+  const prev = follows ? fleet.seatOf(note.get(note.path(fleet.notes, follows), "worker")) : ""
+  if (prev && free.includes(prev)) return prev
+  return free[0] || die("no worker is free; fleet assign <seat> <id> once one is idle")
 }
 
 // Records the task's end at the worktree's HEAD, or `-` in a fleet outside a
@@ -369,10 +394,7 @@ export async function restart(fleet: Fleet, args: string[]) {
     }
     await sleep(500)
   }
-  await fleet.post(
-    { pane, skill: "worker" },
-    `Task ${id}: your session restarted. Read ${path} and continue from its Todo and Log.`,
-  )
+  await fleet.post({ pane, skill: "worker" }, resumed(id, path))
   print(`restarted ${seat} on ${id}`)
 }
 
@@ -458,14 +480,40 @@ export async function shell(fleet: Fleet, args: string[]) {
 }
 
 // A stopped worker starts a turn when the message arrives, and a busy one
-// reads it between tool calls, so any state will do.
+// reads it between tool calls, so any state will do. An open task that no
+// seat holds, such as after the tmux server died, goes back to the seat its
+// note names.
 export async function bump(fleet: Fleet, args: string[]) {
   const id = args[0] || die("usage: fleet bump <task id>")
   needId(id)
   const path = join(fleet.notes, "tasks", `${id}.md`)
+  if (isFile(path) && !(await fleet.seats()).some((s) => s.task === id)) {
+    await readopt(fleet, id, path)
+    return
+  }
   const { seat, pane } = await fleet.workerOn(id, path)
   await fleet.post({ pane, skill: "worker" }, `Task ${id} was updated: re-read ${path}`)
   print(`told ${seat} that ${id} was updated`)
+}
+
+// Puts an open task that no seat holds back on the seat its note names. Base
+// and branch stay as the note has them and the worktree isn't synced, so
+// `fleet diff` keeps the work done before the seat lost the task.
+async function readopt(fleet: Fleet, id: string, path: string) {
+  if (note.get(path, "end")) {
+    die(`${id} is closed; start a follow-up task with fleet task ${id}-2 --from ${id}`)
+  }
+  const seat = fleet.seatOf(note.get(path, "worker"))
+  if (!seat) die(`${id} is not assigned; fleet assign <seat> ${id}`)
+  const pane = await fleet.pane(seat)
+  const held = await opt(pane, "@agent_task")
+  if (held) die(`${id} is open, but ${seat} holds ${held}; fleet clear ${seat}, then fleet bump ${id}`)
+  await fleet.needIdle(pane, seat)
+  await fleet.needReady(pane)
+  await setOpt(pane, "@agent_task", id)
+  await tmux("select-pane", "-t", pane, "-T", `${fleet.name}-${seat}: ${id}`)
+  await fleet.post({ pane, skill: "worker" }, resumed(id, path))
+  print(`put ${id} back on ${seat}`)
 }
 
 export async function answer(fleet: Fleet, args: string[]) {

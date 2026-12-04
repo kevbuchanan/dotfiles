@@ -537,6 +537,22 @@ test_restart() {
   check "the new session starts in the worktree" within 3 eval "[[ \$(popt w1 pane_current_path) == $(wt w1) ]]"
 }
 
+# an open task whose seat lost it, as after the tmux server died
+test_readopt() {
+  local base=$(field $(note alpha) base) before=$(messages w1 | grep -c 'Task alpha: your session restarted')
+  tmux set -p -u -t $(pane w1) @agent_task
+  refuses "assign on an open task that lost its seat" fleet assign w2 alpha
+  refuses "assign back to the same seat" fleet assign w1 alpha
+  tmux set -p -t $(pane w1) @agent_task beta
+  refuses "bump while the note's seat holds another task" fleet bump alpha
+  tmux set -p -u -t $(pane w1) @agent_task
+  check "fleet bump puts the task back" fleet bump alpha
+  eq "the seat holds the task again" "$(popt w1 @agent_task)" alpha
+  eq "the pane title names the task" "$(popt w1 pane_title)" "demo-w1: alpha"
+  eq "the note keeps its base" "$(field $(note alpha) base)" $base
+  check "w1 is told to continue" within 3 eval "(( \$(messages w1 | grep -c 'Task alpha: your session restarted') > $before ))"
+}
+
 # the stub never runs SessionEnd, so these run the hook as Claude Code would
 test_session_end() {
   local s=$(sock w1) w1=$(pane w1)
@@ -820,6 +836,40 @@ test_migrate() {
   eq "the status carries over" "$(field $f status)" done
 }
 
+# fleet assign with no seat takes the lowest-numbered free worker
+test_assign_free() {
+  fleet task sh one > /dev/null
+  fleet task sh2 two > /dev/null
+  tmux set -p -t $(pane w1) @agent_state busy
+  eq "fleet assign with no seat" "$(fleet assign sh)" "assigned sh to w2"
+  eq "w2 holds it" "$(popt w2 @agent_task)" sh
+  refuses "no seat is free" fleet assign sh2
+  eq "the refusal leaves the note unassigned" "$(field $(note sh2) worker)" ""
+  refuses "too many arguments" fleet assign w1 sh2 extra
+  tmux set -p -t $(pane w1) @agent_state idle
+  check "fleet clear w2" fleet clear w2
+  check "w2 registers again" within 5 eval "[[ \$(popt w2 @agent_state) == idle ]]"
+  rm $(note sh2)
+}
+
+# the tmux server dies with a task open, and fleet new starts the fleet again
+test_reboot() {
+  fleet task rb reboot work > /dev/null
+  tmux set -p -t $(pane w2) @agent_state idle
+  check "fleet assign w2 rb" fleet assign w2 rb
+  local base=$(field $(note rb) base)
+  tmux set -t '=demo:' @fleet_stopping 1
+  tmux kill-session -t '=demo:'
+  (cd $T && command fleet new demo $T/repo --workers 2 --repo $T/repo2 > $T/reboot.log 2>&1 &)
+  check "the fleet's seats register again" within 20 seats_up
+  check "w2 takes its open task back" within 5 eval "[[ \$(popt w2 @agent_task) == rb ]]"
+  eq "w1, with no open task, holds none" "$(popt w1 @agent_task)" ""
+  eq "w2's pane title names the task" "$(popt w2 pane_title)" "demo-w2: rb"
+  check "w2 is told to continue" within 5 received w2 "Task rb: your session restarted"
+  eq "the note keeps its base" "$(field $(note rb) base)" $base
+  check "fleet clear w2" fleet clear w2
+}
+
 test_kill() {
   check "fleet kill" fleet kill
   check "the session is gone" within 3 eval "! tmux has-session -t '=demo:'"
@@ -853,6 +903,7 @@ run_test test_todo_check
 run_test test_diff
 run_test test_review_page
 run_test test_restart
+run_test test_readopt
 run_test test_session_end
 run_test test_clear
 run_test test_pair_wip
@@ -864,6 +915,8 @@ run_test test_nvim_follow_up
 run_test test_multi_repo
 run_test test_start
 run_test test_migrate
+run_test test_assign_free
+run_test test_reboot
 run_test test_kill
 run_test test_clean
 

@@ -22,7 +22,9 @@ there shows what agents wrote since the last assignment.
             [--worker-effort E]
                                start a fleet and attach to it; each flag
                                overrides the FLEET_* variable of that name;
-                               --repo adds another repo its tasks may work in
+                               --repo adds another repo its tasks may work in;
+                               workers take back the open tasks their notes
+                               name
   fleet repo [add <path>]      list the fleet's repos, or add one
   fleet attach [name]
   fleet ls                     running fleets, and stopped fleets that
@@ -45,11 +47,13 @@ there shows what agents wrote since the last assignment.
                                and --branch give the task a branch of its
                                own, from <ref> or the default branch, named
                                <name> or the task id
-  fleet assign [--no-sync] <seat> <id>
+  fleet assign [--no-sync] [<seat>] <id>
                                point an idle worker at a task note, first
                                bringing its branch up to date with the
                                default branch, or checking out the task's
-                               own branch
+                               own branch; with no seat, the worker of the
+                               task the note follows if free, else the
+                               lowest-numbered free worker
   fleet clear <seat>           /clear an idle seat and drop its task
   fleet interrupt <seat>       send Escape to the seat
   fleet restart <seat>         kill the seat's process and relaunch claude;
@@ -61,7 +65,8 @@ there shows what agents wrote since the last assignment.
   fleet answer <id>            tell a worker waiting in state \`question\`
                                that its task's questions are answered
   fleet bump <id>              tell the worker still on a task that its
-                               note has new work
+                               note has new work; an open task no seat
+                               holds goes back to the seat its note names
   fleet signal <start|busy|waiting|stop|end> [--pane <id>] [--socket <path>] [--again] [--reason <text>]
                                an agent's report on its own session, from
                                its hooks or a watcher: it started (with the

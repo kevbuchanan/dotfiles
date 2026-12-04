@@ -68,6 +68,7 @@ Decisions go into the note, not chat. That keeps a task's history in one file yo
 5. Opens `nvim .` in the notes folder, in a pane left of the orchestrator. That pane is not a seat, so seat commands and `fleet status` skip it.
 6. Opens window `shell` after the workers, with a shell in the project folder. It is not a seat either.
 7. Turns off `allow-set-title` on each pane, so terminal-title updates from Claude Code or nvim do not replace the pane name.
+8. Gives each worker back the open task its note names, when the notes folder already has one. A tmux session that ended with tasks still open, on a reboot or after `fleet kill`, leaves notes with a `worker:` and no `end:`. `fleet new` sets the task on that seat, keeps the note's Base and branch, and once the seat's session is up, sends it `Task <id>: your session restarted. Read <path> and continue from its Todo and Log.` It waits up to a minute in all for the seats' sessions. It warns about a note whose seat the fleet doesn't have, such as w7 in a fleet of six, and about a second open note on one seat.
 
 Claude runs inside the pane's shell. When Claude exits, the pane stays open at a prompt.
 
@@ -95,7 +96,8 @@ One task works in one repo. Work that spans repos becomes a task per repo, linke
 
 1. You agree on work with the orchestrator.
 2. The orchestrator runs `fleet task csv-export <title>` and fills in the note.
-3. The orchestrator runs `fleet assign w2 csv-export`. It refuses a seat that still holds a task, a task another seat holds, and a closed task. `fleet` brings the worker's branch up to date with the default branch (see "Starting from the default branch" below), fills in the note's `worker` and `branch` keys, records the branch's commit as Base, commits the notes repo, records `csv-export` in the seat's `@agent_task` option, and sends `Task csv-export: read <path>` to the seat.
+3. The orchestrator runs `fleet assign w2 csv-export`. It refuses a seat that still holds a task, a task another seat holds, an open task that names a worker, and a closed task. `fleet` brings the worker's branch up to date with the default branch (see "Starting from the default branch" below), fills in the note's `worker` and `branch` keys, records the branch's commit as Base, commits the notes repo, records `csv-export` in the seat's `@agent_task` option, and sends `Task csv-export: read <path>` to the seat.
+   `fleet assign csv-export` with no seat picks one: the worker of the task the note follows when that worker is free, and otherwise the lowest-numbered free worker. A free worker is idle, can take messages and holds no task. It prints the seat it chose. Two of these run at once can pick the same seat, so the orchestrator, which assigns in parallel, names the seat.
 4. The worker works the Todo list and checks items off in the note as it finishes them.
 5. When every item is checked, the worker writes Handoff and runs `fleet report csv-export done "<summary>"`.
 6. The orchestrator reads the handoff, has a subagent review the task with `fleet diff csv-export`, reports to you, and runs `fleet clear w2`. That records the worker branch's commit as the note's End, warning if the worktree has uncommitted changes that End won't include, types `/clear` and drops the seat's task, so the next task starts with empty context. Anything the next task needs travels in the notes.
@@ -189,6 +191,7 @@ Where follow-up goes depends on whether the worker has been cleared from the tas
 **Before `fleet clear`:** the worker still has the task and its context. Add unchecked items to the note's Todo list, then wake the worker:
 
 - `fleet bump csv-export` sends `Task csv-export was updated: re-read <path>` to the worker. It refuses unless the worker is still on csv-export. A stopped worker starts a turn when the message arrives, and a busy one reads it between tool calls, so the seat's state doesn't matter.
+- An open task can lose its seat while the worker never finished, such as when the tmux server dies. The note still names the worker, but no seat holds the task. `fleet bump csv-export` then puts csv-export back on the seat the note names, if that seat is idle and holds no other task. It keeps the note's Base and branch, skips the default-branch sync, and sends `Task csv-export: your session restarted. Read <path> and continue from its Todo and Log.` `fleet assign` refuses such a task, because reassigning would overwrite Base and drop the earlier work from `fleet diff`.
 - `:FleetBump` in nvim saves the note and bumps its worker. `<Leader>b` runs it. From a `:FleetDiff!` tab or a file in a worker's worktree, it bumps that task's worker. With a task id, `:FleetBump csv-export` works from any buffer inside a fleet.
 
 The worker works the new items, updates Handoff and reports `done` again. Saving a note does not bump the worker, because a save often comes mid-edit. Bump once the follow-up is written.
@@ -197,7 +200,7 @@ The worker works the new items, updates Handoff and reports `done` again. Saving
 
 - `fleet task csv-export-2 --from csv-export` creates csv-export-2 with `follows: csv-export` in its frontmatter, csv-export's Scope and Verify sections, and a Goal that links csv-export's note and says to read its Handoff first. A title after the id replaces the default `follow-up to csv-export`. It refuses a source that's still open, since a follow-up starts after the earlier task closes; add the work to that note and bump it.
 - `:FleetFollowUp` in nvim, run from csv-export's note, does the same and opens the new note. It picks the next free numbered id, `csv-export-2` after `csv-export` and `csv-export-3` after `csv-export-2`, and takes an id and title as arguments too. Run with no id while a follow-up of csv-export has no worker yet, it opens that one instead, so a second run doesn't make a duplicate. `:FleetFollowUp!` creates another.
-- `:FleetAssign` in nvim, from the new note, runs `fleet assign` once the Todo is filled in. It refuses a Todo that still has only the template's blank item, and with no seat it picks the seat that did the task the note follows, whose branch has that work.
+- `:FleetAssign` in nvim, from the new note, runs `fleet assign` once the Todo is filled in. It refuses a Todo that still has only the template's blank item. With no seat, it runs `fleet assign <id>`, which picks the seat that did the task the note follows, whose branch has that work.
 - Fill in the new Todo list and assign it. The follow-up gets a fresh context and its own Base and End, so `fleet diff csv-export` and `fleet diff csv-export-2` each show one round, and the `follows` keys chain the rounds.
 
 A follow-up builds on the earlier task's code, so `fleet assign` checks that the worker's branch already contains the earlier task's End commit. If it doesn't, assign refuses and names the two ways out: assign to the earlier task's worker, or merge the earlier task's branch into this worker's branch first. It also refuses a follow-up to a task that is still open; add the work to that task and bump it.
@@ -458,7 +461,7 @@ Claude Code refuses rapid bursts of messages to one session. fleet sends one mes
 
 | Command | Effect |
 | --- | --- |
-| `fleet new [name] [dir] [flags]` | start a fleet and attach, or attach if it exists. The flags are under Configuration. |
+| `fleet new [name] [dir] [flags]` | start a fleet and attach, or attach if it exists. A fleet started again gives each worker back its open task. The flags are under Configuration. |
 | `fleet attach [name]` | attach, or switch client when already inside tmux |
 | `fleet ls` | list running fleets, stopped fleets `fleet clean` hasn't removed, and notes folders with no fleet left (state `notes`), with each one's repo, notes folder and worktree count |
 | `fleet archive [--dry-run]` | move closed task notes nothing open needs into `tasks/archive/` |
@@ -467,7 +470,7 @@ Claude Code refuses rapid bursts of messages to one session. fleet sends one mes
 | `fleet clean <name> [--branches]` | remove a stopped fleet's worker and pair worktrees, and its state. `--branches` also deletes their branches that are merged. |
 | `fleet status` | each seat's state, task and todo progress |
 | `fleet task <id> [--repo <path>] [--from <id>] [--start <ref>] [--branch <name>] <title>` | create a task note and print its path. `--from` starts a follow-up to a closed task. `--start` and `--branch` give the task a branch of its own. |
-| `fleet assign [--no-sync] <seat> <id>` | bring an idle worker's branch up to date with the default branch, then point it at a task note |
+| `fleet assign [--no-sync] [<seat>] <id>` | bring an idle worker's branch up to date with the default branch, then point it at a task note. With no seat, it picks the worker of the task the note follows when that worker is free, and otherwise the lowest-numbered free worker. |
 | `fleet clear <seat>` | save any uncommitted work to `refs/fleet/<fleet>/<id>`, type `/clear` into an idle seat and drop its task; refuses while the task has an open question |
 | `fleet interrupt <seat>` | send Escape |
 | `fleet restart <seat>` | kill the seat's process and relaunch its `claude` command; a seat on a task keeps it |
@@ -477,7 +480,7 @@ Claude Code refuses rapid bursts of messages to one session. fleet sends one mes
 | `fleet answer <id>` | tell a worker waiting on a question that the task's questions are answered |
 | `fleet report <id> <phase> <text>` | a worker's report on its task: `progress`, `review`, `done`, `blocked` or `error` |
 | `fleet signal <start\|busy\|waiting\|stop\|end> [--pane <id>] [--socket <path>] [--again] [--reason <text>]` | a seat's session reports on itself, from its hooks or a watcher. See "Other agents". |
-| `fleet bump <id>` | tell the worker still on the task that its note has new work |
+| `fleet bump <id>` | tell the worker still on the task that its note has new work. An open task that no seat holds goes back to the seat its note names. |
 | `fleet diff [--rev] [<id> \| <seat>] [git diff args]` | show one task's changes, or a worker's whole branch. With neither, in a worker's pane, its branch. `--rev` prints the folder and revision `:FleetDiff!` uses. |
 | `fleet comment <id> <path>:<line>[-<end>] [--at <sha>] [--quote <text>] <comment>` | add a review comment to an open task's note as a todo, and print the line. See "Review comments". |
 | `fleet review <id \| seat> [--no-open] [--port N]` | open the task's changes in prose's diff page, whose comments go to the note. See "Review comments". |
