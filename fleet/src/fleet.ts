@@ -19,6 +19,7 @@ import {
   sleep,
   writeAtomic,
 } from "./run.ts"
+import * as status from "./status.ts"
 import { asPane, isSeatState, type Pane, type PaneOption, type SeatRole, type SeatState } from "./types.ts"
 
 export const root = dirname(dirname(fromFileUrl(import.meta.url)))
@@ -35,12 +36,16 @@ export const tmux = (...args: string[]) => run("tmux", args)
 export const opt = (pane: Pane, name: PaneOption) =>
   output("tmux", ["display", "-p", "-t", pane, `#{${name}}`])
 
+// A change to the task a seat holds changes its program status report; see
+// status.ts
 export async function setOpt(pane: Pane, name: PaneOption, value: string) {
   await tmux("set", "-p", "-t", pane, name, value)
+  if (name === "@agent_task") await status.report(pane)
 }
 
 export async function unsetOpt(pane: Pane, name: PaneOption) {
   await tmux("set", "-p", "-u", "-t", pane, name)
+  if (name === "@agent_task") await status.report(pane)
 }
 
 // A seat's state, or empty when it has none, such as before its session
@@ -52,6 +57,7 @@ export async function readState(pane: Pane): Promise<SeatState | ""> {
 
 export async function setState(pane: Pane, state: SeatState) {
   await setOpt(pane, "@agent_state", state)
+  await status.report(pane)
 }
 
 // A session target that names the session itself: `=name` alone would match

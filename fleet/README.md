@@ -457,6 +457,28 @@ fleet uses opencode's background service, from `~/.local/state/opencode/service.
 
 A worker's pane title is its session name plus its current task, such as `shop-w2: pay-1022-retry-queue`. `fleet assign` sets it, and `fleet clear` and `fleet restart` set it back to the session name.
 
+### Program status in the terminal
+
+fleet sends each seat's state to the terminal as an OSC 7501 [program status](https://www.superlogical.com/rex/docs/build/program-status) report. A terminal that shows these, such as Rex, marks a fleet whose worker is blocked or done, in its session picker and on unfocused tabs. Other terminals ignore the sequence. The orchestrator's record is `<fleet>` and each worker's is `<fleet>/<seat>`, so workers nest under their fleet. Each report has `app=fleet` and the title `<fleet> <seat>`.
+
+| Seat | Report |
+|---|---|
+| `busy` | `working`, with the share of checked todos as `progress` |
+| `restarting` | `working` |
+| `waiting` | `blocked`, `kind=permission` |
+| `question`, or an open question in the note | `blocked`, `kind=question`, with the first open question as `msg` |
+| `stalled` | `blocked`, with the count of unchecked todos |
+| `idle`, note `status: done` | `done` |
+| `idle`, note `status: review` | `blocked`, `kind=question` |
+| `idle`, note `status: error` | `error` |
+| `idle`, otherwise | `idle` |
+| no state, holding a task | `error`: the session ended with the task open |
+| no state, no task | the record is cleared |
+
+A change to a seat's state or to the task it holds sends that seat's report. `hooks/agent-state` sends one only when the state changes, and in the background, so tool calls don't wait on fleet. `fleet kill` clears the fleet's records.
+
+tmux drops OSC sequences it doesn't know when a pane prints them. So fleet writes each report to the tty of every client attached to the tmux server, in one write. A client attached to any session sees every fleet's records, and several terminal tabs on one tmux server each show them. A client that attaches to the fleet's session gets the current records from the session's `client-attached` hook, which runs `fleet program-status`. A client that attaches to another session gets them at the next change. Records stay in a terminal after its client detaches, until the next report clears or replaces them.
+
 Claude Code refuses rapid bursts of messages to one session. fleet sends one message per command, and the skills route task traffic through those commands.
 
 ## Commands
@@ -489,6 +511,7 @@ Claude Code refuses rapid bursts of messages to one session. fleet sends one mes
 | `fleet repo [add <path>]` | list the fleet's repos, or record another one tasks may work in |
 | `fleet pair [<task id \| seat>] [--branch <ref> \| --dir <path> \| --pr [<ref>]]` | open a window with nvim and an interactive claude: in a task's checkout at its note's state, or on a branch, an existing folder, or a pull or merge request's branch, with or without a task |
 | `fleet shell <seat> [cmd]` | open window `<seat>-shell` in a worker's worktree, running `cmd` or a shell |
+| `fleet program-status [--pane <id>] [--tty <tty>]` | send every seat's program status report, or one pane's, to every client or to one tty. See "Program status in the terminal". |
 
 Seat commands act on the fleet that owns the calling pane, or on the fleet named with `-s <fleet>` placed before the command, such as `fleet -s demo status`.
 
@@ -549,6 +572,7 @@ bin/fleet                 the command: runs src/main.ts with deno.jsonc and its 
 src/main.ts               argument parsing, usage and dispatch
 src/fleet.ts              a fleet's session, seats, worktrees, notes lock and message posting
 src/signal.ts             fleet signal: a session's start, state, stop and end, and the notices they send
+src/status.ts             OSC 7501 program status reports of seat states, written to tmux clients' ttys
 src/agent/agent.ts        what fleet needs from the agent its seats run
 src/agent/opencode.ts     opencode: sessions through its server's API, fleet opencode launch and watch
 src/agent/claude.ts       Claude Code: launch lines and settings, folder trust, worktree creation with
@@ -568,7 +592,8 @@ templates/brief.md, backlog.md, decisions.md, knowledge/index.md
                           fleet-level files fleet new creates in a notes folder
 guidance/default.md       default working rules linked from each note
 settings.json             crossSessionInbound and hooks, with {{ROOT}} for this folder
-hooks/agent-state         busy and waiting: sets @agent_state on the calling pane, quicker than fleet
+hooks/agent-state         busy and waiting: sets @agent_state on the calling pane, quicker than fleet,
+                          and on a change sends the seat's program status report
 hooks/register            SessionStart hook: fleet signal start with the session's inbox socket
 hooks/session-end         SessionEnd hook: fleet signal end with Claude Code's reason
 hooks/todo-check          Stop hook: fleet signal stop, and blocks the stop with fleet's answer

@@ -55,6 +55,7 @@ fleet_vars=(${(M)${(k)parameters}:#FLEET_*})
 (( $#fleet_vars )) && unset $fleet_vars
 export PATH=$T/bin:$root/bin:$PATH FLEET_HOME=$T/agents XDG_STATE_HOME=$T/state
 export FLEET_ROOT=$root FLEET_TEST_SOCKS=$T/socks FLEET_CLAUDE_JSON=$T/claude.json
+export FLEET_STATUS_LOG=$T/status.log
 print -r -- '{"numStartups": 3, "projects": {"/elsewhere": {"hasTrustDialogAccepted": true}}}' > $T/claude.json
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -271,6 +272,45 @@ test_seat_commands() {
   eq "fleet shell on an open window" "$(fleet shell w1 true 2>&1 >/dev/null)" "fleet: w1-shell is already open; run the command there"
   refuses "clean while the fleet runs" command fleet clean demo
   refuses "a seat command on a session that isn't a fleet" command fleet -s nope status
+}
+
+# the last OSC 7501 report fleet sent for a record, with msg decoded
+last_report() {
+  local line=$(grep -a ";state=[a-z]*:id=$1[:\x1b]" $T/status.log | tail -1)
+  line=${line#*7501;}
+  line=${line%$'\e\\'}
+  local pair out=()
+  for pair in ${(s.:.)line}; do
+    case $pair in
+      msg=*) out+=("msg=$(print -r -- ${pair#msg=} | base64 -d)") ;;
+      title=*|app=*) ;;
+      *) out+=($pair) ;;
+    esac
+  done
+  print -r -- "${(j: :)out}"
+}
+
+test_program_status() {
+  check "an attaching client gets the records" eval "tmux show-hooks -t '=demo:' client-attached | grep -q 'program-status --tty'"
+  check "the orchestrator has a record" grep -aq 'state=idle:id=demo:app=fleet' $T/status.log
+  eq "w1 idle on alpha" "$(last_report demo/w1)" "state=idle id=demo/w1 msg=alpha"
+  check "fleet signal busy" fleet signal busy --pane $(pane w1)
+  eq "w1 busy on alpha" "$(last_report demo/w1)" "state=working id=demo/w1 progress=0 msg=alpha: 0/2 todos"
+  tmux set -p -t $(pane w1) @agent_state question
+  awk '{ print } $0 == "## Questions" { print ""; print "- [ ] Q9: which way?" }' $(note alpha) > $T/q.md && mv $T/q.md $(note alpha)
+  check "fleet program-status --pane" fleet program-status --pane $(pane w1)
+  eq "w1 blocked on its question" "$(last_report demo/w1)" "state=blocked id=demo/w1 kind=question progress=0 msg=alpha: Q9: which way?"
+  perl -ni -e 'print unless /Q9: which way/' $(note alpha)
+  tmux set -p -t $(pane w1) @agent_state idle
+  check "the hook sends a changed state" eval "as w1 $root/hooks/agent-state waiting && within 5 eval '[[ \$(last_report demo/w1) == *kind=permission* ]]'"
+  : > $T/status.log.before && cp $T/status.log $T/status.log.before
+  as w1 $root/hooks/agent-state waiting
+  sleep 0.5
+  check "an unchanged state sends nothing" cmp -s $T/status.log $T/status.log.before
+  tmux set -p -t $(pane w1) @agent_state busy
+  check "fleet program-status" fleet program-status
+  check "it sends every seat" eval "[[ \$(last_report demo/w2) == state=idle* ]]"
+  tmux set -p -t $(pane w1) @agent_state idle
 }
 
 # :FleetComment and :FleetBump in a headless nvim with only fleet's plugin,
@@ -890,6 +930,7 @@ test_reboot() {
 
 test_kill() {
   check "fleet kill" fleet kill
+  check "fleet kill clears the fleet's records" grep -aq "state=clear:id=demo"$'\e' $T/status.log
   check "the session is gone" within 3 eval "! tmux has-session -t '=demo:'"
   eq "fleet ls shows it stopped" "$(command fleet ls | awk '$1 == "demo" { print $2 }')" stopped
 }
@@ -912,6 +953,7 @@ run_test test_new
 run_test test_task
 run_test test_assign
 run_test test_seat_commands
+run_test test_program_status
 run_test test_nvim_review
 run_test test_comment
 run_test test_pair

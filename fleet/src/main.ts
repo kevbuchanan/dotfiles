@@ -3,6 +3,7 @@
 import { Fleet, isFleet } from "./fleet.ts"
 import { archive, migrate } from "./cmd/archive.ts"
 import { diff } from "./cmd/diff.ts"
+import * as status from "./status.ts"
 import { attach, clean, create, kill, ls, repo } from "./cmd/lifecycle.ts"
 import { pair } from "./cmd/pair.ts"
 import { signal } from "./signal.ts"
@@ -67,6 +68,10 @@ there shows what agents wrote since the last assignment.
   fleet bump <id>              tell the worker still on a task that its
                                note has new work; an open task no seat
                                holds goes back to the seat its note names
+  fleet program-status [--pane <id>] [--tty <tty>]
+                               send seats' states to the terminal as OSC
+                               7501 program status reports: one pane's, or
+                               every seat's, to one client tty or to all
   fleet signal <start|busy|waiting|stop|end> [--pane <id>] [--socket <path>] [--again] [--reason <text>]
                                an agent's report on its own session, from
                                its hooks or a watcher: it started (with the
@@ -143,6 +148,7 @@ const SEAT_COMMANDS: Record<string, (fleet: Fleet, args: string[]) => Promise<vo
   review,
   archive,
   migrate,
+  "program-status": (fleet, args) => status.command(fleet.name, args),
 }
 
 async function main(argv: string[]) {

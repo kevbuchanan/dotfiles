@@ -5,6 +5,7 @@ import { agentNamed } from "../agent/agent.ts"
 import { asPane, isFlag, NEW_FLAGS, type Pane, type Settings } from "../types.ts"
 import { Fleet, home, isFleet, opt, root, setOpt, statedir, target, tmux } from "../fleet.ts"
 import * as note from "../note.ts"
+import * as status from "../status.ts"
 import {
   die,
   exists,
@@ -144,6 +145,8 @@ export async function create(args: string[]) {
     // a fleet started before the fleet-level files existed gets them here
     const fleet = await Fleet.current(name)
     if (isDir(join(fleet.notes, ".git"))) await fleetFiles(fleet)
+    // a fleet started before program status reports gets the attach hook here
+    await status.hook(name, join(root, "bin", "fleet"))
     await attach(name)
     return
   }
@@ -203,6 +206,7 @@ export async function create(args: string[]) {
   )
   await tmux("set", "-t", target(name), "@fleet", "1")
   await tmux("set", "-t", target(name), "@fleet_notes", notes)
+  await status.hook(name, join(root, "bin", "fleet"))
   await borders(`=${name}:orch`)
   render("orchestrator.md", orch)
   await launch(fleet, pane, "orch", commands.orchestrator(orch))
@@ -387,6 +391,7 @@ export async function ls() {
 export async function kill(fleet: Fleet) {
   // the seats' SessionEnd hooks would otherwise notify a dying orchestrator
   await tmux("set", "-t", fleet.target, "@fleet_stopping", "1")
+  await status.clearAll(fleet.name)
   await tmux("kill-session", "-t", fleet.target)
 }
 

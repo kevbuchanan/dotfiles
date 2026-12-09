@@ -7,4 +7,8 @@
 # settings rendered by an older `fleet new` run `agent-state clear` at SessionEnd
 [ "$1" = clear ] && exec "$(dirname "$0")/session-end"
 
+# fleet runs only when the state changes, once a turn or so, to send the
+# seat's program status report; in the background, so the tool call goes on
+[ "$(tmux display -p -t "$TMUX_PANE" '#{@agent_state}')" = "$1" ] && exit 0
 tmux set -p -t "$TMUX_PANE" @agent_state "$1"
+"$(dirname "$0")/../bin/fleet" program-status --pane "$TMUX_PANE" > /dev/null 2>&1 &

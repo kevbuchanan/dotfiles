@@ -6,6 +6,7 @@
 import { join } from "@std/path"
 import { Fleet, isFleet, isWorker, opt, readState, root, setOpt, setState, unsetOpt } from "./fleet.ts"
 import * as note from "./note.ts"
+import * as status from "./status.ts"
 import { die, FleetError, isFile, output } from "./run.ts"
 import { asPane, oneOf, type Pane } from "./types.ts"
 
@@ -82,6 +83,7 @@ export async function ended(fleet: Fleet, pane: Pane, reason: string) {
   await unsetOpt(pane, "@agent_state")
   await unsetOpt(pane, "@agent_socket")
   await unsetOpt(pane, "@agent_session")
+  await status.report(pane)
 }
 
 // A notice from a worker's pane to the orchestrator, for what the worker
