@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens a prose review of a markdown file, connected to a Claude Code session:
+# Opens a prose review of a markdown or HTML file, connected to a Claude Code session:
 #
 #   prose start <file> [--to NAME | --new] [--no-open] [--port N]
 #
@@ -63,7 +63,7 @@ fi
 # that session's own socket.
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 dir=$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null || dirname "$file")
-name="prose-$(basename "$file" .md | tr -c 'A-Za-z0-9_-' '-' | sed 's/-*$//')"
+name="prose-$(basename "$file" | sed -E 's/\.(md|markdown|html?)$//' | tr -c 'A-Za-z0-9_-' '-' | sed 's/-*$//')"
 pane=$(tmux split-window -v -l 33% -t "$TMUX_PANE" -c "$dir" -P -F '#{pane_id}')
 tmux send-keys -t "$pane" "${PROSE_CLAUDE:-claude} -n $name $(quote "/prose $file")" Enter
 # prose stop --pane closes it later; the key is the file prose ls shows

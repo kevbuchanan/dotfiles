@@ -1,6 +1,6 @@
 #!/usr/bin/env -S deno run --allow-env --allow-read --allow-write --allow-net=127.0.0.1,localhost,github.com,raw.githubusercontent.com,private-user-images.githubusercontent.com --allow-run=open,deno,gh,python3,hx,nc
 
-// Local review GUI for a markdown file: GitHub-style live preview, a
+// Local review GUI for a markdown or HTML file: GitHub-style live preview, a
 // collapsible pane running real helix on the file (hx in a pty, rendered by
 // xterm.js), and selection comments that flow back into the Claude Code
 // session that launched the server, over that session's inbox socket (see
@@ -14,7 +14,7 @@
 import { Command } from "@cliffy/command"
 import { basename, dirname, fromFileUrl, join } from "@std/path"
 import { InputError, parseActivity, parseUser } from "./lib/prose/events.ts"
-import { allowed, DocSet, isMarkdown } from "./lib/prose/docs.ts"
+import { allowed, DocSet, isDoc, isHtml } from "./lib/prose/docs.ts"
 import { resolveSession } from "./lib/prose/session.ts"
 
 // Helix gets a temp config: the user's config.toml (if any) plus auto-save,
@@ -69,13 +69,15 @@ async function hxInstalled(): Promise<boolean> {
   }
 }
 
-function page(title: string, previewOnly: boolean) {
+// An HTML doc renders in an iframe of /raw/<its path> (see renderFrame in
+// prose-client.ts)
+function page(title: string, previewOnly: boolean, html: boolean) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src *; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; frame-src 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src *; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; frame-src 'self'; object-src 'none'">
 <title>${title}</title>
 <link rel="stylesheet" href="/github-markdown.css">
 <link rel="stylesheet" href="/xterm.css">
@@ -99,6 +101,9 @@ function page(title: string, previewOnly: boolean) {
   }
   body.editor-shown #editor-pane { display: block; }
   #editor-host { height: 100%; }
+  /* the HTML doc scrolls inside its frame, on white when it sets no
+     background, as a browser tab shows it */
+  #frame { display: block; box-sizing: border-box; width: 100%; height: 100vh; border: 0; background: #ffffff; }
   #editor-host .xterm { height: 100%; }
   .markdown-body {
     box-sizing: border-box;
@@ -318,7 +323,11 @@ function page(title: string, previewOnly: boolean) {
 <body${previewOnly ? ' class="preview-only"' : ""}>
 <div id="layout">
   ${previewOnly ? "" : '<div id="editor-pane"><div id="editor-host"></div></div>'}
-  <div id="preview-pane"><article class="markdown-body" id="content"></article></div>
+  <div id="preview-pane">${
+    html
+      ? `<iframe id="frame" title="Document" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"></iframe>`
+      : '<article class="markdown-body" id="content"></article>'
+  }</div>
 </div>
 ${
     previewOnly
@@ -456,6 +465,15 @@ const mimeTypes: Record<string, string> = {
   webm: "video/webm",
 }
 
+// What an HTML doc's frame may load from beside it, on top of mimeTypes
+const frameTypes: Record<string, string> = {
+  css: "text/css; charset=utf-8",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+}
+
 // ---------- helix in a pty ----------
 
 // stdin frame for prose-pty.py: type byte, u32 BE length, payload
@@ -557,7 +575,7 @@ function servePty(
 await new Command()
   .name("prose")
   .description(
-    "Serve a markdown file as a live GitHub-style preview with review comments and a helix pane",
+    "Serve a markdown or HTML file as a live preview with review comments and a helix pane",
   )
   .arguments("<file:string>")
   .option("-p, --port <port:number>", "Port to listen on", { default: 4917 })
@@ -631,16 +649,16 @@ await new Command()
       if (pathname === "/") {
         const doc = await docFor(searchParams)
         if (doc instanceof Response) return doc
-        // ?preview renders only the markdown pane, for terminal-browser
+        // ?preview renders only the preview pane, for terminal-browser
         // setups where helix runs in a sibling terminal pane (prose-tab)
         return new Response(
-          page(basename(doc.file), searchParams.has("preview") || !hasHelix),
+          page(basename(doc.file), searchParams.has("preview") || !hasHelix, isHtml(doc.file)),
           {
             headers: { "content-type": "text/html; charset=utf-8" },
           },
         )
       }
-      // A link in a doc to another local file. Markdown opens here as another
+      // A link in a doc to another local file. Markdown or HTML opens here as another
       // doc, in place, so the browser's history works; anything else is served
       // raw through /local. The path resolves against the linking doc's folder.
       if (pathname === "/follow") {
@@ -648,10 +666,10 @@ await new Command()
         if (from instanceof Response) return from
         const [path, hash] = (searchParams.get("path") ?? "").split("#", 2)
         const resolved = path.startsWith("/") ? path : join(dirname(from.file), decodeURIComponent(path))
-        if (!isMarkdown(resolved)) {
+        if (!isDoc(resolved)) {
           const ext = resolved.split(".").pop()?.toLowerCase() ?? ""
           if (!(ext in mimeTypes)) {
-            return new Response("prose opens linked markdown and media files only", { status: 404 })
+            return new Response("prose opens linked markdown, HTML and media files only", { status: 404 })
           }
           return Response.redirect(
             `http://${host}/local?${new URLSearchParams({ file: from.file, path })}`,
@@ -732,6 +750,46 @@ await new Command()
         return new Response(f.readable, {
           headers: {
             "content-type": mimeTypes[ext],
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          },
+        })
+      }
+      // An HTML doc's frame loads /raw/<the doc's path>, so the doc's relative
+      // URLs resolve to /raw/ paths beside it. The doc comes from its Doc, with
+      // an editor's unsaved text, under a CSP that runs none of its scripts
+      // and keeps it same-origin, so the page can reach into the frame. Other
+      // files are its stylesheets, fonts and media. Like /local, /raw serves
+      // only what allowed() lets docs open, and the sandbox header keeps an
+      // SVG opened directly from running scripts on this origin.
+      if (pathname.startsWith("/raw/")) {
+        let real: string
+        try {
+          real = await Deno.realPath(decodeURIComponent(pathname.slice("/raw".length)))
+        } catch {
+          return new Response("not found", { status: 404 })
+        }
+        if (isHtml(real)) {
+          const doc = await docFor(new URLSearchParams({ file: real }))
+          if (doc instanceof Response) return doc
+          return new Response(doc.text, {
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "cache-control": "no-store",
+              "content-security-policy": "script-src 'none'; object-src 'none'; frame-src 'none'; " +
+                "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox " +
+                "allow-top-navigation-by-user-activation",
+            },
+          })
+        }
+        const ext = real.split(".").pop()?.toLowerCase() ?? ""
+        const type = mimeTypes[ext] ?? frameTypes[ext]
+        if (!type || !allowed(real, absFile)) {
+          return new Response("forbidden", { status: 403 })
+        }
+        const f = await Deno.open(real)
+        return new Response(f.readable, {
+          headers: {
+            "content-type": type,
             "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
           },
         })

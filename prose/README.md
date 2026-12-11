@@ -1,6 +1,6 @@
 # prose
 
-`prose` serves a live, GitHub-style preview of one markdown file in the browser. You select text, write a comment, and the server delivers the comment to a Claude Code session. Claude edits the file on disk and posts a reply back to the page. The file on disk is the only copy of the draft. The page re-renders on every disk change and flashes the blocks that changed.
+`prose` serves a live preview of one markdown or HTML file in the browser. Markdown renders GitHub-style. HTML renders as the page itself, with its own styles and none of its scripts. You select text, write a comment, and the server delivers the comment to a Claude Code session. Claude edits the file on disk and posts a reply back to the page. The file on disk is the only copy of the draft. The page re-renders on every disk change and flashes the blocks that changed.
 
 ```sh
 prose start docs/design.md        # from a shell
@@ -28,7 +28,7 @@ prose start docs/design.md        # from a shell
 
 **Activity.** Claude's replies and status updates. Claude posts them to the server's `/activity` endpoint with `prose respond`, which takes the draft's path or the port and sends `start` itself when work hasn't started, so quick work goes straight to `done`. The page shows them as toasts and keeps them in a history panel. Nothing in the page's activity is sent back to the session.
 
-**Theme.** Both pages follow the system's light or dark setting. The button at the top right, beside the editor toggle on the markdown page and beside "Send review" on the diff page, steps through system, light and dark. The choice is a cookie for localhost, so it carries to every prose page on any port. Mermaid diagrams redraw in the matching theme.
+**Theme.** Both pages follow the system's light or dark setting. The button at the top right, beside the editor toggle on the doc page and beside "Send review" on the diff page, steps through system, light and dark. The choice is a cookie for localhost, so it carries to every prose page on any port. Mermaid diagrams redraw in the matching theme. An HTML doc keeps its own colors.
 
 **Skill.** `skill/SKILL.md` is the `/prose` skill. It covers starting a server, handling each event kind, replying, and joining a server started elsewhere.
 
@@ -196,13 +196,24 @@ A comment no session takes, because the server has no session or delivery fails,
 
 A request a session already took is not sent again, and neither is work left `interrupted` when a session stopped mid-work. `prose pending` lists both. Logs written before held markers existed have none, so nothing old is resent.
 
+## HTML docs
+
+A `.html` or `.htm` file renders in an iframe of `/raw/<the file's path>`, so its relative stylesheets, fonts and images load from beside it through `/raw/`. The frame runs none of the file's scripts. Its `sandbox` attribute omits `allow-scripts`, and the server sends the file with a `Content-Security-Policy` of `script-src 'none'`. A page that builds its content with JavaScript shows only its static HTML.
+
+The frame keeps the server's origin, so comments, conversation anchors and Helix work as they do for markdown. The differences:
+
+- **Change flashes:** an edit flashes the text it added, when the page can find that text. A deletion or a change to markup alone flashes nothing, because HTML has no source line map.
+- **Cursor:** `:ProsePreview` doesn't scroll the page to the nvim cursor.
+- **Links:** a link to a local file opens through `/follow` in the whole tab. A web link opens in a new tab.
+- **Mermaid, embeds and highlighting:** these markdown features don't apply.
+
 ## Following links
 
-A link in a doc to another local markdown file opens that file in the same server, in place, so the browser's back and forward buttons work. The page sends every relative or absolute local link through `/follow`, which resolves it against the linking doc's folder:
+A link in a doc to another local markdown or HTML file opens that file in the same server, in place, so the browser's back and forward buttons work. The page sends every relative or absolute local link through `/follow`, which resolves it against the linking doc's folder:
 
-- **Markdown:** a `.md` or `.markdown` file opens as another doc, at `/?file=<path>`. An `#anchor` in the link survives.
+- **Markdown or HTML:** a `.md`, `.markdown`, `.html` or `.htm` file opens as another doc, at `/?file=<path>`. An `#anchor` in the link survives.
 - **Media:** an image or video file is served raw through `/local`.
-- **Anything else** gets a "markdown and media files only" message. Web links, mail links and in-page `#anchors` are left alone.
+- **Anything else** gets a "markdown, HTML and media files only" message. Web links, mail links and in-page `#anchors` are left alone.
 
 Each open doc has its own state: its text and file watcher, its edit notices, its comment log under `~/.local/state/prose/`, its conversation, and its Helix pane. Comments on any doc go to the server's one session, and each event's header names the doc's path and the command to reply:
 
@@ -217,7 +228,7 @@ The tooling works per doc:
 - `prose port <file>` finds a followed doc's server through the server's `/docs` list.
 - `prose stop` stops the whole server, with all its open docs.
 
-A server opens only markdown under `$HOME` or beside its first file. It refuses a path that enters a dot folder, such as `.ssh` or `.config`, unless the first file's own path already passes through it. That exception is what lets a server started on a doc in `.claude/worktrees/<name>/` follow links within that worktree.
+A server opens only markdown and HTML under `$HOME` or beside its first file. It refuses a path that enters a dot folder, such as `.ssh` or `.config`, unless the first file's own path already passes through it. That exception is what lets a server started on a doc in `.claude/worktrees/<name>/` follow links within that worktree.
 
 ## Requests from the browser
 
@@ -227,6 +238,7 @@ The server listens on 127.0.0.1 and accepts browser requests only from its own p
 - **Host:** a `Host` header other than `localhost:<port>` or `127.0.0.1:<port>` gets a 403, which blocks DNS rebinding.
 - **`Sec-Fetch-Site`:** any value other than `same-origin` or `none` gets a 403. That covers what carries no `Origin`, such as another site linking your browser to `/?file=<any path>`. `none` is a URL you typed or `prose start` opened.
 - **`/local`** serves media types only, from where docs may open, and sends a sandboxing `Content-Security-Policy`. An SVG opened directly can't run scripts on the server's origin, where they could post comments into the session.
+- **`/raw/`** applies the same rule as `/local` to an HTML doc's stylesheets, fonts and media. It serves the doc itself with a CSP that allows no scripts.
 
 curl and the `prose` tools send none of these browser headers, so they pass.
 
@@ -235,6 +247,7 @@ curl and the `prose` tools send none of these browser headers, so they pass.
 The server comes from `david-crespo/dotfiles` at the commit in `SOURCE`, under its MIT license. This copy has these changes:
 
 - **Preview-only without Helix:** `prose.ts` checks for `hx` at startup. Without it, the server serves every page preview-only and refuses `/pty`.
+- **HTML docs:** `.html` and `.htm` files open as docs, rendered in a script-free iframe served from `/raw/`. See "HTML docs".
 - **Mermaid:** `prose-client.ts` renders `mermaid` fenced blocks as diagrams.
 - **Theme:** `bin/lib/prose/theme.ts` and the buttons that force light or dark. See "Theme" under Concepts.
 - **Editor preview:** the `/buffer` and `/cursor` routes, unsaved text in `Doc`, `prose preview` and `:ProsePreview`. See "Previewing from nvim".

@@ -2,8 +2,8 @@
 
 // Browser half of prose: bundled at server startup by
 // `deno bundle --platform browser` (see prose.ts) and served as
-// /bundle.js. Renders the GFM preview of the file the server pushes over
-// /doc, hosts real helix in a collapsible xterm.js pane wired to /pty, and
+// /bundle.js. Renders the file the server pushes over /doc, a markdown file
+// as a GFM preview and an HTML file in a sandboxed frame, hosts real helix in a collapsible xterm.js pane wired to /pty, and
 // runs the selection comment popover.
 
 import { languages } from "@codemirror/language-data"
@@ -16,10 +16,15 @@ import MarkdownExit from "markdown-exit"
 import { Conversation } from "./lib/prose/conversation.ts"
 import { findConflictEnd, parseConflict } from "./lib/prose/conflict.ts"
 import { Theme } from "./lib/prose/theme.ts"
+import { setHighlight, type View } from "./lib/prose/view.ts"
 // @ts-expect-error no type declarations
 import taskLists from "markdown-it-task-lists"
 import mermaid from "mermaid"
 
+// A markdown doc renders into #content. An HTML doc renders in #frame
+// instead, and the page has no #content, so the markdown-only code below
+// runs only when frame is null.
+const frame = document.getElementById("frame") as HTMLIFrameElement | null
 const content = document.getElementById("content")!
 const popover = document.getElementById("popover")!
 const commentText = document.getElementById("comment-text") as HTMLTextAreaElement
@@ -27,7 +32,15 @@ const toast = document.getElementById("toast")!
 // Absent in ?preview mode (helix runs in a sibling terminal pane instead)
 const editorHost = document.getElementById("editor-host")
 const editorToggle = document.getElementById("editor-toggle")
-const conversation = new Conversation(() => hidePopover())
+const conversation = new Conversation(() => hidePopover(), undefined, view)
+
+// The rendered doc that selections, anchors and flashes work in. An HTML doc
+// has none until its frame has loaded.
+function view(): View | null {
+  if (!frame) return { root: content, win: window }
+  const body = frame.contentDocument?.body
+  return body ? { root: body, win: frame.contentWindow as Window & typeof globalThis } : null
+}
 
 // ---------- document ----------
 
@@ -41,12 +54,17 @@ const withFile = (params: Record<string, string> = {}) =>
 // connect and after every change; the diff against the previous text drives
 // the change flashes.
 let docText: string | null = null
+// The doc's absolute path on disk, which an HTML doc's frame loads from
+let docPath = ""
 
 function connectDoc() {
   const ws = new WebSocket(`ws://${location.host}/doc?${withFile()}`)
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data)
-    if (msg.type === "doc") applyDoc(msg.text, !msg.live)
+    if (msg.type === "doc") {
+      docPath = msg.file
+      applyDoc(msg.text, !msg.live)
+    }
     if (msg.type === "cursor") scrollToLine(msg.line - 1)
     if (msg.type === "conversation") conversation.receive(msg, msg.replay)
   }
@@ -90,6 +108,7 @@ function applyDoc(text: string, flash = true) {
 // data-line range covers it, else the last block that starts before it,
 // such as for a blank line between blocks
 function scrollToLine(line: number) {
+  if (frame) return // HTML has no source line map
   let best: HTMLElement | null = null
   let bestSpan = Infinity
   let before: HTMLElement | null = null
@@ -120,6 +139,7 @@ function initMermaid() {
 }
 initMermaid()
 theme.onChange(() => {
+  if (frame) return // an HTML doc keeps its own colors
   initMermaid()
   renderPreview()
 })
@@ -424,7 +444,8 @@ async function highlightElement(
 // be located or covers most of the block — callers fall back to marking the
 // whole block.
 function wrapText(el: HTMLElement, inserted: string, className: string): boolean {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
   const positions: { node: Text; offset: number }[] = []
   let haystack = ""
   for (
@@ -447,10 +468,10 @@ function wrapText(el: HTMLElement, inserted: string, className: string): boolean
     if (idx < 0) continue
     const start = positions[idx]
     const end = positions[idx + needle.length - 1]
-    const range = document.createRange()
+    const range = doc.createRange()
     range.setStart(start.node, start.offset)
     range.setEnd(end.node, end.offset + 1)
-    const span = document.createElement("span")
+    const span = doc.createElement("span")
     span.className = className
     try {
       range.surroundContents(span)
@@ -475,6 +496,7 @@ function frontmatterAsCode(text: string) {
 }
 
 function renderPreview() {
+  if (frame) return renderFrame(frame)
   content.innerHTML = md.render(frontmatterAsCode(docText ?? ""))
   markConflictChanges()
   highlightCodeBlocks()
@@ -482,7 +504,7 @@ function renderPreview() {
   rewriteLocalLinks()
   hydrateMermaid()
   hydrateEmbeds()
-  CSS.highlights.delete("pending-comment") // ranges are stale after re-render
+  setHighlight(view(), "pending-comment", null) // ranges are stale after re-render
   if (pendingFlash.length > 0) {
     const els = [...content.querySelectorAll<HTMLElement>("[data-line]")]
     const hit = els.filter((el) => {
@@ -502,6 +524,82 @@ function renderPreview() {
       if (!scoped) el.classList.add("flash")
     }
     pendingFlash = []
+  }
+}
+
+// ---------- HTML in a frame ----------
+
+// An HTML doc renders in an iframe of /raw/<its path>, which runs none of its
+// scripts: the frame's sandbox omits allow-scripts, and the server's CSP for
+// it allows none. Its relative stylesheets, fonts and images load from
+// beside it. The frame keeps the page's origin, so the selection popover,
+// anchors and flashes reach into its document.
+const FRAME_STYLE = `
+::highlight(pending-comment), ::highlight(conversation-anchor) { background-color: rgba(84, 174, 255, 0.4); }
+@keyframes prose-flash { from { background-color: rgba(255, 223, 93, 0.5); } to { background-color: transparent; } }
+.prose-flash { animation: prose-flash 1.8s ease-out; border-radius: 2px; }
+`
+
+// The text an HTML edit added, without its markup, for the change flash
+function insertedText(html: string) {
+  return new DOMParser().parseFromString(html, "text/html").body.textContent ?? ""
+}
+
+// Each render loads the frame again, from a new URL so the browser can't
+// reuse the last load. The scroll position carries over by hand, and the
+// listeners attach again on load. An edit flashes the text it added when
+// that text can be found. Without a source line map, a deletion or a
+// markup-only change flashes nothing.
+let frameLoads = 0
+function renderFrame(frame: HTMLIFrameElement) {
+  const win = frame.contentWindow
+  const scroll = win ? [win.scrollX, win.scrollY] : [0, 0]
+  const inserted = pendingFlash.map((r) => insertedText(r.inserted))
+  pendingFlash = []
+  frame.onload = () => {
+    const doc = frame.contentDocument
+    if (!doc?.body) return
+    const style = doc.createElement("style")
+    style.textContent = FRAME_STYLE
+    doc.head.append(style)
+    frame.contentWindow!.scrollTo(scroll[0], scroll[1])
+    wireFrame(doc)
+    for (const text of inserted) wrapText(doc.body, text, "prose-flash")
+  }
+  const path = docPath.split("/").map(encodeURIComponent).join("/")
+  frame.src = `/raw${path}?load=${++frameLoads}`
+}
+
+function wireFrame(doc: Document) {
+  doc.addEventListener("mouseup", onMouseUp)
+  doc.addEventListener("contextmenu", restoreSelection)
+  // Keys typed in the frame, such as ⌘E for the editor pane, reach the
+  // page's own shortcuts
+  doc.addEventListener("keydown", (e) => {
+    const copy = new KeyboardEvent("keydown", {
+      key: e.key,
+      code: e.code,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      cancelable: true,
+    })
+    if (!document.dispatchEvent(copy)) e.preventDefault()
+  })
+  // Links to local files open through /follow in the whole tab, as in a
+  // markdown doc. Web links open in a new tab, and in-page anchors scroll
+  // the frame.
+  for (const a of doc.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    const href = a.getAttribute("href")!
+    if (href.startsWith("#")) continue
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+      a.target = "_blank"
+      a.rel = "noopener"
+    } else {
+      a.href = `/follow?${new URLSearchParams({ from: docFile, path: href })}`
+      a.target = "_top"
+    }
   }
 }
 
@@ -695,28 +793,36 @@ type Captured = {
 // Selection + up to 60 chars of context on each side, for anchoring the
 // comment to the markdown source on the Claude side.
 function captureSelection(): Captured | null {
-  const sel = window.getSelection()
+  const v = view()
+  if (!v) return null
+  const root = v.root
+  const sel = v.win.getSelection()
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null
   const range = sel.getRangeAt(0)
-  if (!content.contains(range.commonAncestorContainer)) return null
+  if (!root.contains(range.commonAncestorContainer)) return null
   const before = range.cloneRange()
-  before.setStart(content, 0)
+  before.setStart(root, 0)
   before.setEnd(range.startContainer, range.startOffset)
   const after = range.cloneRange()
-  after.setEnd(content, content.childNodes.length)
+  after.setEnd(root, root.childNodes.length)
   after.setStart(range.endContainer, range.endOffset)
   // Embedded content has no counterpart in the markdown source; a selection
   // inside one also carries the URL that produced it.
   const anchorEl = range.commonAncestorContainer instanceof Element
     ? range.commonAncestorContainer
     : range.commonAncestorContainer.parentElement
-  const embed = anchorEl?.closest<HTMLElement>(".gh-embed")?.dataset.src
+  const embed = frame ? undefined : anchorEl?.closest<HTMLElement>(".gh-embed")?.dataset.src
+  // A range in the frame measures from the frame's viewport
+  const rect = range.getBoundingClientRect()
+  const offset = frame?.getBoundingClientRect()
   return {
     selection: range.toString(),
     embed,
     prefix: before.toString().slice(-60),
     suffix: after.toString().slice(0, 60),
-    rect: range.getBoundingClientRect(),
+    rect: offset
+      ? new DOMRect(rect.x + offset.x, rect.y + offset.y, rect.width, rect.height)
+      : rect,
     range: range.cloneRange(),
   }
 }
@@ -728,35 +834,47 @@ function hidePopover() {
   popover.style.display = "none"
   commentText.value = ""
   captured = null
-  CSS.highlights.delete("pending-comment")
+  setHighlight(view(), "pending-comment", null)
   conversation.suspendToasts(false)
 }
 
 // Focusing the comment box clears the browser's native Selection, though the
 // CSS Highlight remains visible. Restore the captured range so the native
 // context menu recognizes selected text and offers actions such as Copy.
-content.addEventListener("contextmenu", (e) => {
-  if (!captured || !(e.target instanceof Node) || !content.contains(e.target)) return
-  const selection = window.getSelection()
+// The frame's document is a separate realm, so its nodes fail instanceof
+// Node checks against this page's Node; a target only needs to be a node.
+function restoreSelection(e: MouseEvent) {
+  const v = view()
+  const target = e.target as Node | null
+  if (!captured || !v || !target?.nodeType || !v.root.contains(target)) return
+  // a reload since the capture left its range in the old document
+  if (captured.range.startContainer.ownerDocument !== v.root.ownerDocument) return
+  const selection = v.win.getSelection()
   selection?.removeAllRanges()
   selection?.addRange(captured.range.cloneRange())
-})
+}
+if (!frame) content.addEventListener("contextmenu", restoreSelection)
 
-document.addEventListener("mouseup", (e) => {
+function onMouseUp(e: MouseEvent) {
   // A right-click's mouseup fires after the context menu opens. Moving focus
   // to the comment box then clears the selection before Copy can use it.
   if (e.button !== 0) return
-  if (popover.contains(e.target as Node)) return
-  if (conversation.element.contains(e.target as Node)) return
+  const target = e.target as Node
+  if (popover.contains(target)) return
+  if (conversation.element.contains(target)) return
   if (selectionSending) return
-  const cap = captureSelection()
+  // With an HTML doc, a click on the page around the frame only closes the
+  // popover. The frame's selection outlives the click, so capturing it here
+  // would open the popover again.
+  const outside = frame && (target.ownerDocument ?? target) === document
+  const cap = outside ? null : captureSelection()
   if (!cap) {
     hidePopover()
     return
   }
   captured = cap
   // Keep the selection visible while the textarea has focus.
-  CSS.highlights.set("pending-comment", new Highlight(cap.range))
+  setHighlight(view(), "pending-comment", cap.range)
   popover.style.display = "flex"
   conversation.suspendToasts(true)
   // Shift left when the selection is too close to the viewport's right edge.
@@ -765,7 +883,8 @@ document.addEventListener("mouseup", (e) => {
   popover.style.left = window.scrollX + left + "px"
   popover.style.top = window.scrollY + cap.rect.bottom + 8 + "px"
   commentText.focus()
-})
+}
+document.addEventListener("mouseup", onMouseUp)
 
 async function submit(kind: "comment" | "dellm") {
   if (!captured || selectionSending) return

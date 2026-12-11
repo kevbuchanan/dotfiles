@@ -1,4 +1,4 @@
-// The markdown files one server reviews. The server starts with one file and
+// The markdown and HTML files one server reviews. The server starts with one file and
 // opens others when the page follows a link to them, so each file has its
 // own state here: text on disk, an edit-notice window, the page sockets
 // subscribed to it, its comment log, and a queue that keeps its file
@@ -25,6 +25,9 @@ export function splice(oldStr: string, newStr: string) {
 }
 
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
+export const isHtml = (path: string) => /\.html?$/i.test(path)
+// The files a server opens as docs
+export const isDoc = (path: string) => isMarkdown(path) || isHtml(path)
 
 export class Doc {
   readonly clients = new Set<WebSocket>()
@@ -63,8 +66,13 @@ export class Doc {
 
   // live marks unsaved text, which the page shows without flashing the
   // change, since it arrives on every pause in typing
+  // The text the page shows: an editor's unsaved text, else the file's
+  get text() {
+    return this.#buffer ?? this.#content
+  }
+
   docMessage() {
-    return JSON.stringify({ type: "doc", file: this.file, text: this.#buffer ?? this.#content, live: this.#buffer !== null })
+    return JSON.stringify({ type: "doc", file: this.file, text: this.text, live: this.#buffer !== null })
   }
 
   showBuffer(text: string) {
@@ -255,11 +263,11 @@ export class DocSet {
     return doc
   }
 
-  // Opens a doc on first use. Only markdown files under $HOME or beside the
+  // Opens a doc on first use. Only markdown and HTML files under $HOME or beside the
   // primary file, the same rule /local applies, can be opened.
   async get(file: string): Promise<Doc> {
     const real = await Deno.realPath(file)
-    if (!isMarkdown(real)) throw new Error(`not a markdown file: ${file}`)
+    if (!isDoc(real)) throw new Error(`not a markdown or HTML file: ${file}`)
     if (this.#primary && !allowed(real, this.#primary)) throw new Error(`not allowed: ${file}`)
     let doc = this.#docs.get(real)
     if (!doc) {

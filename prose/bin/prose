@@ -1,5 +1,5 @@
 #!/bin/sh
-# prose: a live markdown review page whose comments go to a Claude Code
+# prose: a live markdown or HTML review page whose comments go to a Claude Code
 # session. One entrypoint; each subcommand runs a bin/prose-<command> script.
 #
 #   prose start <file> [--to NAME | --new] [--no-open] [--port N]

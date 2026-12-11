@@ -2,6 +2,7 @@
 import MarkdownExit from "markdown-exit"
 import type { Event as ProseEvent, FeedSnapshot, UserInput } from "./events.ts"
 import { anchorLabel } from "./patch.ts"
+import { setHighlight, type View } from "./view.ts"
 
 // Feed messages need Markdown, but not raw HTML, embeds or remote image loads.
 const markdown = new MarkdownExit({ html: false, linkify: true, breaks: true })
@@ -29,8 +30,16 @@ export class Conversation {
   private sending = false
   private lastTick = Date.now()
 
-  // onAnchor shows a diff comment's lines, for the diff page
-  constructor(private onOpen: () => void, private onAnchor?: (event: ProseEvent) => void) {
+  // onAnchor shows a diff comment's lines, for the diff page. view finds the
+  // rendered doc a quoted passage is searched for in, by default #content.
+  constructor(
+    private onOpen: () => void,
+    private onAnchor?: (event: ProseEvent) => void,
+    private view: () => View | null = () => ({
+      root: document.getElementById("content")!,
+      win: window,
+    }),
+  ) {
     this.element.id = "conversation"
     this.element.setAttribute("aria-label", "Conversation")
     this.element.innerHTML = `
@@ -276,10 +285,12 @@ export class Conversation {
   }
 
   private findAnchor(event: UserInput) {
-    const content = document.getElementById("content")!
+    const view = this.view()
+    if (!view) return
+    const doc = view.root.ownerDocument
     const needle = event.selection!
     const nodes: Text[] = []
-    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+    const walker = doc.createTreeWalker(view.root, NodeFilter.SHOW_TEXT)
     while (walker.nextNode()) nodes.push(walker.currentNode as Text)
     const text = nodes.map((node) => node.data).join("")
     let offset = text.indexOf(needle)
@@ -296,7 +307,7 @@ export class Conversation {
       this.reportError("This passage has changed and could not be located.")
       return
     }
-    const range = document.createRange()
+    const range = doc.createRange()
     let cursor = 0
     for (const node of nodes) {
       if (offset >= cursor && offset < cursor + node.length) {
@@ -311,9 +322,9 @@ export class Conversation {
       cursor += node.length
     }
     this.setOpen(false)
-    CSS.highlights.set("conversation-anchor", new Highlight(range))
+    setHighlight(view, "conversation-anchor", range)
     range.startContainer.parentElement?.scrollIntoView({ block: "center" })
-    setTimeout(() => CSS.highlights.delete("conversation-anchor"), 2500)
+    setTimeout(() => setHighlight(view, "conversation-anchor", null), 2500)
   }
 
   private atBottom() {

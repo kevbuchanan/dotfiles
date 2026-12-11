@@ -1,4 +1,4 @@
--- Commands for the prose markdown review server. `prose start` decides which
+-- Commands for the prose markdown and HTML review server. `prose start` decides which
 -- Claude Code session gets the comments; see bin/prose-start.
 --
 --   :Prose [session]   review the current file; the optional session name

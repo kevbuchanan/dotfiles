@@ -1,12 +1,14 @@
 ---
 name: prose
-description: "Review/edit a markdown draft in a local browser connected to this session: live preview, selection comments, general conversation, and agent activity. Also reviews a git diff of code changes in the browser, with line comments that come back to this session. Use when the user wants to iterate on prose visually, wants to review code changes or a branch's diff in the browser, or says /prose or /prose diff."
+description: "Review/edit a markdown or HTML draft in a local browser connected to this session: live preview, selection comments, general conversation, and agent activity. Also reviews a git diff of code changes in the browser, with line comments that come back to this session. Use when the user wants to iterate on prose visually, wants to review code changes or a branch's diff in the browser, or says /prose or /prose diff."
 ---
 
 # Prose GUI
 
-Iterate on a markdown draft through a local browser page instead of chat
-round-trips. The `prose` server serves a live GitHub-style preview of a file.
+Iterate on a markdown or HTML draft through a local browser page instead of
+chat round-trips. The `prose` server serves a live preview of a file: markdown
+renders GitHub-style, and HTML renders as the page itself, with none of its
+scripts run.
 The user highlights text and comments, and the server posts each comment to
 this session's inbox socket. The file on disk is the single source of truth.
 The page picks up every disk change live and flashes what changed. Edit the
@@ -114,7 +116,7 @@ behind an approval dialog.
 
 ## Following links
 
-The user can follow a link in a doc to another local markdown file, which
+The user can follow a link in a doc to another local markdown or HTML file, which
 opens in the same server and page. Comments on it reach this session like any
 other, with that doc's path in the event header, which also names the reply
 command: `prose respond <that file> <phase> <ids>`. Edit the doc the event
@@ -145,7 +147,9 @@ Each event is one JSON object:
 - Locate the anchor. `selection` is the highlighted text as rendered.
   `prefix` and `suffix` are up to 60 chars of surrounding rendered text to
   disambiguate repeats. Account for stripped formatting characters when
-  matching rendered text to markdown source.
+  matching rendered text to markdown source. In an HTML doc, the rendered
+  text omits tags and decodes entities, and the source may wrap it across
+  elements.
 - `kind: "comment"` carries the user's note about the selected passage in
   `text`. Apply an instruction by editing the file. For a question, see the
   next bullet. The selection is an anchor and does not bound the request.

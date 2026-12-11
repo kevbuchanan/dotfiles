@@ -1,5 +1,5 @@
 import { join } from "@std/path"
-import { Doc } from "./docs.ts"
+import { Doc, DocSet } from "./docs.ts"
 
 function assert(value: unknown, message = "Assertion failed"): asserts value {
   if (!value) throw new Error(message)
@@ -33,5 +33,24 @@ Deno.test("an editor's unsaved text shows until the file changes on disk", async
   doc.showBuffer("# Typed more\n")
   doc.showBuffer("# Typing\n")
   assert(JSON.parse(doc.docMessage()).live === false)
+  await Deno.remove(dir, { recursive: true })
+})
+
+Deno.test("a server opens markdown and HTML files as docs, and nothing else", async () => {
+  const dir = await Deno.makeTempDir()
+  const docs = new DocSet(dir, { session: null, port: 0 })
+  for (const name of ["a.md", "b.html", "c.htm", "d.txt", "e.css"]) {
+    await Deno.writeTextFile(join(dir, name), "x")
+  }
+  await docs.start(join(dir, "a.md"))
+  for (const name of ["b.html", "c.htm"]) {
+    const doc = await docs.get(join(dir, name))
+    assert(doc.file.endsWith(name), doc.file)
+  }
+  for (const name of ["d.txt", "e.css"]) {
+    let refused = false
+    await docs.get(join(dir, name)).catch(() => (refused = true))
+    assert(refused, `${name} opened as a doc`)
+  }
   await Deno.remove(dir, { recursive: true })
 })
