@@ -41,6 +41,7 @@ Turn backlog items into tasks with `fleet task`. Check the item off in `backlog.
 - `fleet answer <id>`: tell the task's worker its questions are answered.
 - `fleet diff <id>`: one task's changes, including uncommitted edits while it is in progress. `fleet diff <seat>` shows a worker's whole branch since it left the default branch. Extra arguments go to `git diff`, such as `--stat`.
 - `fleet path <seat>`: a worker's worktree path, for reading its files.
+- `fleet pair <id | seat> [--branch <ref> | --dir <path> | --pr [<ref>]]`: opens a window where the user works a task with an interactive Claude, in the task's checkout at its note's state, or on a branch, folder or pull request. Suggest it when the user wants to take over or finish a task by hand, such as review fixes on a shipped PR. It prompts the user, so run it only when they ask. The session reports back with `Pair:` messages (see "Reports from pairing sessions").
 - `fleet interrupt <seat>` stops a worker's turn. `fleet rename <seat> <title>` relabels a pane.
 
 ## Approval
