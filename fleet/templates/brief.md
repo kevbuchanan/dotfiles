@@ -18,8 +18,8 @@ Tickets, docs and dashboards.
 
 ## Status
 
-Where the fleet stands, in a few lines. The orchestrator updates it before a
-reset and at the end of each work session, so a cleared orchestrator can pick
-up from here.
+Where the fleet stands now, in a few lines. The orchestrator rewrites it as
+things change, so a cleared orchestrator can pick up from here. It is not a
+log: task notes' Logs and git keep what happened.
 
 ## Closing summary

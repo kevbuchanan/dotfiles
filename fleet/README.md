@@ -255,6 +255,7 @@ Each fleet's notes folder, `$FLEET_HOME/<fleet>/`, holds the fleet's own record 
 | `guidance/` | this fleet's working rules | you or the orchestrator |
 | `tasks/` | one note per task | the orchestrator and the task's worker |
 | `tasks/archive/<YYYY-MM>/` | closed notes moved out by `fleet archive`, by the month they closed | fleet |
+| `archive/backlog.md`, `archive/decisions.md` | finished backlog items and retired decisions moved out by `fleet archive`, under the date of each run | fleet |
 
 Seats read these through links, not all at once. A task note links, under its Goal, only the knowledge pages and decisions that task needs. The worker skill tells workers to read what their note links and leave the fleet-level files to the orchestrator. That keeps each worker's context to its task and what it depends on.
 
@@ -267,8 +268,11 @@ Seats read these through links, not all at once. A task note links, under its Go
   - It writes each change to `brief.md`'s Status, `backlog.md`, `decisions.md` or the task's note in the turn the change happens, so a `/clear`, a compaction or a crash loses nothing.
   - It runs a subagent for reads much larger than their result, such as reviewing `fleet diff <id>` or searching the code to answer a worker's question, and keeps only the subagent's verdict.
   - It reads the note section a step needs, the Handoff for `done` and the Questions for `blocked`, and gets seat state from `fleet status` instead of remembering it.
-  - Between phases, it asks you to run `fleet clear orch`. It can't clear itself, because `fleet clear` needs an idle seat. Its launch prompt tells it to read `brief.md` and `backlog.md` and run `fleet status` at the start of every session, including after a clear.
+  - It keeps `brief.md`'s Status to where things stand now, rewritten as things change. Task notes' Logs and git keep the history. `fleet status` warns once the section passes 4,000 characters, because the orchestrator reads it at the start of every session.
+  - Between phases, it runs `fleet archive` and asks you to run `fleet clear orch`. It can't clear itself, because `fleet clear` needs an idle seat. Its launch prompt tells it to read `brief.md` and `backlog.md` and run `fleet status` at the start of every session, including after a clear.
 - **Archiving.** `fleet archive` moves task notes into `tasks/archive/<YYYY-MM>/`, the month of their `closed:` date, when all of these hold: the note is closed (it has an End), it's shipped or not meant to ship (`ship:` is `no` or `push`, or for `pr` and `draft` it has a `pr:` value), no worker is still on it, and no note staying in `tasks/` links to it or follows it. Notes archived in the same run don't hold each other back, so a closed follow-up and the task it follows move together. It rewrites every relative markdown link in the notes repo that the moves change: links from the moved notes, links to them from the fleet files and from notes archived earlier, and links between notes in different month folders. Then it commits, and git records each move as a rename. `--dry-run` lists what it would move. A note closed before notes recorded `closed:` goes into the current month. Live work stays in `tasks/`, one folder, which the board and the tree's icons cover, and only the history is split by month. Lookups by task id, such as `fleet diff`, `fleet task --from` and the check for an existing id, find archived notes too, in any month folder or flat in `tasks/archive/`, where notes archived before month folders stay. `fleet assign` refuses an archived task, and the save hook does nothing for an archived note, and `:FleetBump` reports that no worker is on it.
+
+  The same run trims the two fleet files that only grow. In `backlog.md`, a checked item moves to `archive/backlog.md` once it links no note still in `tasks/`. That covers an item whose tasks were just archived and one checked off without a task. The item's indented lines go with it, and a heading left with nothing under it goes too. In `decisions.md`, an entry whose heading ends in `(retired ...)` or `(superseded ...)` moves to `archive/decisions.md`. The orchestrator adds that mark when a decision stops applying. Moved text keeps the heading trail it sat under, and its links are rewritten for the `archive/` folder. `--dry-run` lists these too.
 - **Closing.** When the goal is met, the orchestrator writes the closing summary in `brief.md` and tells you. You stop the fleet with `fleet kill` and remove its worktrees with `fleet clean`. The notes folder stays as the record.
 
 ### Frontmatter
@@ -488,7 +492,7 @@ Claude Code refuses rapid bursts of messages to one session. fleet sends one mes
 | `fleet new [name] [dir] [flags]` | start a fleet and attach, or attach if it exists. A fleet started again gives each worker back its open task. The flags are under Configuration. |
 | `fleet attach [name]` | attach, or switch client when already inside tmux |
 | `fleet ls` | list running fleets, stopped fleets `fleet clean` hasn't removed, and notes folders with no fleet left (state `notes`), with each one's repo, notes folder and worktree count |
-| `fleet archive [--dry-run]` | move closed task notes nothing open needs into `tasks/archive/` |
+| `fleet archive [--dry-run]` | move closed task notes nothing open needs into `tasks/archive/`, and finished backlog items and retired decisions into `archive/` |
 | `fleet migrate [--dry-run]` | convert a fleet's old-format notes to frontmatter and commit |
 | `fleet kill [name]` | kill the tmux session, by default the fleet that owns the calling pane. Worktrees and notes stay on disk. |
 | `fleet clean <name> [--branches]` | remove a stopped fleet's worker and pair worktrees, and its state. `--branches` also deletes their branches that are merged. |

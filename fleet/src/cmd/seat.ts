@@ -51,6 +51,26 @@ export async function status(fleet: Fleet) {
     }
     row([seat, st || "-", task || "-", report || "-", progress])
   }
+  const size = statusSize(join(fleet.notes, "brief.md"))
+  if (size > STATUS_LIMIT) {
+    print(
+      "",
+      `brief.md's Status is ${Math.round(size / 1000)} KB. Rewrite it as where the fleet stands now;`,
+      "task notes' Logs and git history keep what happened.",
+    )
+  }
+}
+
+// The orchestrator reads brief.md at the start of every session, so its
+// Status section is a few paragraphs on where things stand, replaced as
+// things change. Past this many characters it has become a log.
+const STATUS_LIMIT = 4000
+
+// Characters in brief.md's ## Status section, 0 when there is none
+function statusSize(path: string): number {
+  if (!isFile(path)) return 0
+  const m = readText(path).match(/^## Status\n([\s\S]*?)(?=^## |(?![\s\S]))/m)
+  return m ? m[1].trim().length : 0
 }
 
 export async function task(fleet: Fleet, args: string[]) {

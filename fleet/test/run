@@ -682,6 +682,10 @@ test_archive() {
   print -- "- [alpha](tasks/alpha.md) and [beta](tasks/beta.md)" >> $n/backlog.md
   print -- "See [alpha](alpha.md) and the [brief](../brief.md), and [this month](archive/$(date +%Y-%m))." >> $(note beta)
   eq "an open follow-up keeps its source" "$(fleet archive --dry-run | tail -n +2)" beta
+  print -l -- "" "## Beta work" "" "- [x] Beta: [beta](tasks/beta.md)" "  merged as #12" "" \
+    "## Gamma work" "" "- [x] Gamma prep: [gamma](tasks/gamma.md)" "- [x] Done by hand" "- [ ] Gamma follow-up" >> $n/backlog.md
+  print -l -- "" "## 2026-12-01: old call (retired: replaced by the 2026-12-02 entry)" "From [beta](tasks/beta.md)." "" "### Old call's options" "Two of them." "" \
+    "## 2026-12-02: new call" "Still holds." >> $n/decisions.md
   check "fleet archive" fleet archive
   local a2=$n/tasks/archive/$(date +%Y-%m)/beta.md
   check "beta moves into this month" test -f $a2
@@ -689,6 +693,18 @@ test_archive() {
   check "beta's link to the brief goes up three" has $a2 '\[brief\]\(\.\./\.\./\.\./brief\.md\)'
   check "beta's link to its own new folder keeps the folder's name" has $a2 "\[this month\]\(\.\./$(date +%Y-%m)\)"
   check "the backlog follows beta" has $n/backlog.md "\(tasks/archive/$(date +%Y-%m)/beta\.md\)"
+  local done=$n/archive/backlog.md
+  check "a checked item whose note moved goes to the backlog archive" has $done "^- \[x\] Beta: \[beta\]\(\.\./tasks/archive/$(date +%Y-%m)/beta\.md\)"
+  check "its indented lines go with it" has $done "^  merged as #12"
+  check "a checked item with no note goes too" has $done "^- \[x\] Done by hand"
+  check "a heading left with nothing goes" eval "! has $n/backlog.md '^## Beta work'"
+  check "a checked item linking an open note stays" has $n/backlog.md "^- \[x\] Gamma prep"
+  check "an unchecked item stays" has $n/backlog.md "^- \[ \] Gamma follow-up"
+  check "a retired decision moves out" eval "! has $n/decisions.md 'old call'"
+  check "it lands in the decisions archive" has $n/archive/decisions.md "^### 2026-12-01: old call"
+  check "the retired decision links from the archive folder" has $n/archive/decisions.md "\(\.\./tasks/archive/$(date +%Y-%m)/beta\.md\)"
+  check "its subsections go with it" has $n/archive/decisions.md "^#### Old call's options"
+  check "a live decision stays" has $n/decisions.md "^## 2026-12-02: new call"
 
   check "fleet clear w1 closes gamma" fleet clear w1
   eq "alpha and gamma go together, since gamma is alpha's only holder" "$(fleet archive --dry-run | tail -n +2 | sort | xargs)" "alpha gamma"
@@ -697,8 +713,15 @@ test_archive() {
   check "alpha moves into last month" test -f $a1
   check "beta's link follows alpha into last month" has $a2 "\[alpha\]\(\.\./$last/alpha\.md\)"
   check "the backlog follows alpha" has $n/backlog.md "\(tasks/archive/$last/alpha\.md\)"
+  check "gamma's checked item follows gamma into the archive" has $done "^- \[x\] Gamma prep"
+  check "and its heading stays for the open item" has $n/backlog.md "^## Gamma work"
   check "gamma's link follows alpha across months" has $n/tasks/archive/$(date +%Y-%m)/gamma.md "\[alpha\]\(\.\./$last/alpha\.md\)"
   check "the moves are committed as renames" eval "git -C $n show --stat -M HEAD | grep -q '=>'"
+  eq "a second run finds nothing" "$(fleet archive)" "nothing to archive"
+  check "a short Status draws no warning" eval "! fleet status | grep -q 'Status is'"
+  perl -0pi -e 's/(## Status\n)/$1 . ("word " x 900) . "\n"/e' $n/brief.md
+  check "a long Status draws a warning" eval "fleet status | grep -q \"brief.md's Status is 5 KB\""
+  git -C $n checkout -q brief.md
 }
 
 test_review() {

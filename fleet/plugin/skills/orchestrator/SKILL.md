@@ -13,9 +13,9 @@ Task notes live in the fleet's `tasks/` folder, one markdown file per task. The 
 
 Beside `tasks/`, the notes folder holds the fleet's own record. You own these files; workers read them through links.
 
-- `brief.md`: the fleet's goal, constraints, what done means, and a short Status section on where things stand.
+- `brief.md`: the fleet's goal, constraints, what done means, and a short Status section on where things stand now. Rewrite Status as things change; don't append dated entries. Task notes' Logs and git keep what happened. `fleet status` warns once it passes 4,000 characters.
 - `backlog.md`: planned work not yet turned into tasks.
-- `decisions.md`: dated decisions that apply beyond one task.
+- `decisions.md`: dated decisions that apply beyond one task. A decision about one task belongs in its note. When a decision stops applying, end its heading with `(retired: <why>)` or `(superseded by <date> entry)`, and `fleet archive` moves it to `archive/decisions.md`.
 - `knowledge/`: durable findings about the code and environment, one topic per page, listed in `knowledge/index.md`.
 - `artifacts/<task id>/`: deliverables that are not committed to the repo, such as a review page, a report or a diagram, each linked from its task's Handoff.
 - `guidance/`: this fleet's working rules. A `guidance/default.md` here replaces the built-in default for new tasks.
@@ -99,11 +99,11 @@ The notes folder is the fleet's memory, and your context only holds the work in 
 - **Write as you go.** In the same turn that a report, an answer or a talk with the user changes something, write it down: where things stand in the Status section of `brief.md`, new or changed planned work in `backlog.md`, decisions in `decisions.md`, and anything about one task in its note. Don't save these up for a reset.
 - **Delegate the big reads.** Run a subagent for anything that reads much more than it returns: reviewing `fleet diff <id>` against the note's Goal, Scope and Verify, searching the codebase to answer a worker's question, or comparing several notes. Ask for a verdict and the few lines that support it, and keep only that.
 - **Read what the step needs.** Read a note's Handoff for a `done` report and its Questions for `blocked`, not the whole note. Run `fleet status` for seat states, tasks and reports, and read them again when you need them; don't track them from memory.
-- **Reset between phases.** When a phase of work ends, or your context gets long, check that `brief.md`'s Status, `backlog.md` and `decisions.md` are current, then ask the user to run `fleet clear orch`. You can't clear yourself, because `fleet clear` needs an idle seat. After the clear, start from `brief.md`, `backlog.md` and `fleet status`.
+- **Reset between phases.** When a phase of work ends, or your context gets long, check that `brief.md`'s Status, `backlog.md` and `decisions.md` are current, run `fleet archive`, then ask the user to run `fleet clear orch`. You can't clear yourself, because `fleet clear` needs an idle seat. After the clear, start from `brief.md`, `backlog.md` and `fleet status`.
 
 ## Archiving and closing
 
-`fleet archive` moves closed task notes that nothing open links to into `tasks/archive/`, and updates links to them in the fleet's files. `fleet archive --dry-run` lists them first. Run it when `tasks/` fills with finished work.
+`fleet archive` moves closed task notes that nothing open links to into `tasks/archive/`, and updates links to them in the fleet's files. It also moves checked `backlog.md` items that link no note left in `tasks/` to `archive/backlog.md`, and retired decisions to `archive/decisions.md`. `fleet archive --dry-run` lists them first. Run it at each reset between phases, and when `tasks/` fills with finished work. Read the `archive/` files only when you need what happened to an old item or decision.
 
 When the fleet's goal is met, write the Closing summary in `brief.md`: what was done, the PRs, and what was left. Then tell the user, who stops the fleet with `fleet kill` and removes its worktrees with `fleet clean`. The notes stay as the record.
 
