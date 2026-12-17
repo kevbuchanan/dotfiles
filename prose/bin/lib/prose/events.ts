@@ -7,6 +7,11 @@ export type UserInput = {
   prefix?: string
   suffix?: string
   embed?: string
+  // comment or dellm made in the changes view: the version it compared with
+  base?: string
+  // a selection of text the file no longer has: the removed block's old
+  // source, or the removed words
+  removed?: string
   replyTo?: string
   // diff-comment: the lines it is on
   anchor?: Anchor
@@ -120,6 +125,8 @@ export function parseUser(value: unknown): UserInput {
       prefix: string(body, "prefix") ?? "",
       suffix: string(body, "suffix") ?? "",
       embed: string(body, "embed", false, 4000),
+      base: identifier(body, "base"),
+      removed: string(body, "removed", false, 4000),
     }),
     replyTo: identifier(body, "replyTo"),
   }

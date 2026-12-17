@@ -150,6 +150,14 @@ Each event is one JSON object:
   matching rendered text to markdown source. In an HTML doc, the rendered
   text omits tags and decodes entities, and the source may wrap it across
   elements.
+- A `base` means the user made the request in the page's changes view,
+  comparing the file with that saved version. `prose versions <file> <base>`
+  prints the version. Their `selection` and context still come from the
+  current file.
+- A `removed` means the selection quotes text the file no longer has.
+  `removed` holds that text's old source: a removed block, or removed words.
+  Such a comment usually asks to restore it, or to rework what replaced it.
+  Edit the current file. The old version is reference only.
 - `kind: "comment"` carries the user's note about the selected passage in
   `text`. Apply an instruction by editing the file. For a question, see the
   next bullet. The selection is an anchor and does not bound the request.

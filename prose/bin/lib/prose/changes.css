@@ -1,0 +1,133 @@
+/* The changes view (lib/prose/changes.ts): its toolbar and the marks a
+   rendered diff puts in the preview. GitHub's diff palette. */
+
+#changes-toggle {
+  position: fixed;
+  top: 10px;
+  right: 78px;
+  z-index: 11;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: #59636e;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+body.preview-only #changes-toggle { right: 44px; }
+#changes-toggle:hover { color: #1f2328; background: #eef1f4; }
+#changes-toggle[aria-pressed="true"] { color: #0969da; border-color: #0969da; }
+
+#changes-bar {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  box-sizing: border-box;
+  padding: 8px 130px 8px 16px;
+  border-bottom: 1px solid #d1d9e0;
+  background: #f6f8fa;
+  color: #59636e;
+  font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#changes-bar[hidden] { display: none; }
+#changes-bar .changes-summary { font-weight: 600; color: #1f2328; }
+#changes-bar select {
+  max-width: 420px;
+  font: inherit;
+  padding: 2px 4px;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+}
+#changes-bar .changes-modes { display: inline-flex; }
+#changes-bar .changes-modes button {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid #d1d9e0;
+  background: #ffffff;
+  color: #59636e;
+  cursor: pointer;
+}
+#changes-bar .changes-modes button:first-child { border-radius: 6px 0 0 6px; }
+#changes-bar .changes-modes button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+#changes-bar .changes-modes button[aria-pressed="true"] { background: #0969da; border-color: #0969da; color: #ffffff; }
+#changes-bar .changes-modes button:disabled { opacity: 0.45; cursor: default; }
+#changes-bar .changes-only[hidden] { display: none; }
+
+/* raw mode hides the preview and shows the source diff in its place */
+body.changes-raw #content, body.changes-raw #frame { display: none; }
+#changes-raw { box-sizing: border-box; max-width: 1100px; margin: 0 auto; padding: 24px 45px; }
+#changes-raw[hidden] { display: none; }
+#changes-raw .raw-patch { white-space: pre-wrap; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* rendered mode */
+/* a bar in the left margin, as tall as the block */
+#content .diff-added, #content .diff-modified, #content .diff-removed { position: relative; }
+#content .diff-added::before, #content .diff-modified::before, #content .diff-removed::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  width: 4px;
+  border-radius: 2px;
+  background: #1a7f37;
+}
+#content .diff-modified::before { background: #9a6700; }
+#content .diff-removed::before { background: #cf222e; }
+/* a code block or table scrolls, which clips the bar, so a shadow draws it */
+#content :is(pre, table).diff-added::before, #content :is(pre, table).diff-modified::before { display: none; }
+#content :is(pre, table).diff-added { box-shadow: -14px 0 0 -10px #1a7f37; }
+#content :is(pre, table).diff-modified { box-shadow: -14px 0 0 -10px #9a6700; }
+#content .diff-removed {
+  margin-bottom: 16px;
+  color: #59636e;
+  text-decoration: line-through;
+  text-decoration-color: rgba(207, 34, 46, 0.5);
+}
+#content .diff-removed > :last-child { margin-bottom: 0; }
+#content ins.diff-ins { text-decoration: none; background: #dafbe1; border-radius: 2px; }
+#content del.diff-del { color: #82071e; background: #ffebe9; border-radius: 2px; text-decoration-color: rgba(130, 7, 30, 0.6); }
+#content .diff-folded { display: none; }
+#content .diff-fold {
+  display: block;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 4px;
+  border: 1px dashed #d1d9e0;
+  border-radius: 6px;
+  background: transparent;
+  color: #59636e;
+  font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+#content .diff-fold:hover { color: #0969da; border-color: #0969da; }
+
+@media (prefers-color-scheme: dark) {
+  #changes-toggle { background: #151b23; border-color: #3d444d; color: #9198a1; }
+  #changes-toggle:hover { color: #f0f6fc; background: #1c2330; }
+  #changes-toggle[aria-pressed="true"] { color: #4493f8; border-color: #4493f8; }
+  #changes-bar { background: #151b23; border-color: #3d444d; color: #9198a1; }
+  #changes-bar .changes-summary { color: #f0f6fc; }
+  #changes-bar select, #changes-bar .changes-modes button { background: #0d1117; border-color: #3d444d; color: #9198a1; }
+  #changes-bar select { color: #f0f6fc; }
+  #changes-bar .changes-modes button[aria-pressed="true"] { background: #1f6feb; border-color: #1f6feb; color: #ffffff; }
+  #content .diff-added::before { background: #3fb950; }
+  #content .diff-modified::before { background: #d29922; }
+  #content .diff-removed::before { background: #f85149; }
+  #content :is(pre, table).diff-added { box-shadow: -14px 0 0 -10px #3fb950; }
+  #content :is(pre, table).diff-modified { box-shadow: -14px 0 0 -10px #d29922; }
+  #content .diff-removed { color: #9198a1; text-decoration-color: rgba(248, 81, 73, 0.5); }
+  #content ins.diff-ins { background: rgba(46, 160, 67, 0.25); }
+  #content del.diff-del { color: #ffdcd7; background: rgba(248, 81, 73, 0.25); text-decoration-color: rgba(255, 220, 215, 0.6); }
+  #content .diff-fold { border-color: #3d444d; color: #9198a1; }
+  #content .diff-fold:hover { color: #4493f8; border-color: #4493f8; }
+}

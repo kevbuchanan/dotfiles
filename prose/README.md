@@ -104,6 +104,7 @@ A fleet task's review, `prose diff --task <id> [-s <fleet>]` or `fleet review <i
 | `prose stop <port\|file> [--pane]` | stop a server; `--pane` also closes the Claude pane prose opened for it, as below |
 | `prose respond <file\|port> <phase> [ids...] [--text T \| --text-file F] [--work W]` | post a reply, sending `start` first when needed |
 | `prose pending <file\|port>` | print unfinished requests with their text and status |
+| `prose versions <file> [<id>]` | list a doc's saved versions, or print one; see "Changes since a version" |
 | `prose port <file\|port>` | print the port of the server for a file |
 | `prose join <file\|port>` | point a server at the calling Claude session and send it the held requests |
 | `prose post <port> [--file F] < event.json` | post one raw activity event, to doc `F` when given |
@@ -141,6 +142,7 @@ Comments on a preview are held, as on any server started with no session, until 
 | `~/.local/state/prose/<port>.pid`, `.log`, `.file` | a running server's pid, its log, and the file it serves |
 | `~/.local/state/prose/panes` | each Claude pane `prose start` or `prose diff` opened: the server's key as `prose ls` shows it, the tmux socket, the pane id and the session name |
 | `~/.local/state/prose/<flattened path>.comments.jsonl` | every comment on a file, kept across restarts |
+| `~/.local/state/prose/<flattened path>.versions.jsonl` | a doc's last 100 saved versions |
 | `~/.local/state/prose/diff-<flattened key>-<hash>.comments.jsonl` | every comment in a diff review, keyed by its checkout and git arguments, or by its fleet task |
 | `~/.cache/prose/blobs/` | GitHub blob contents, kept forever for full commit shas |
 
@@ -157,6 +159,7 @@ bin/prose-session    `sessions`: reads the session registry
 bin/prose-post       `post`: posts to and reads /activity
 bin/prose-respond    `respond`: replies to a page by file or port
 bin/prose-pending    `pending`: lists unfinished requests
+bin/prose-versions   `versions`: lists a doc's saved versions, or prints one
 bin/prose-port       `port`: finds the port of a file's server
 bin/prose-diff       `diff`: picks a session or a fleet task, then starts a diff server
 bin/prose-preview    `preview`: opens a file's preview with no session, for :ProsePreview
@@ -168,8 +171,9 @@ bin/prose-diff.ts    the diff review server
 bin/prose-diff-client.ts
                      the diff page script, bundled by its server at startup
 bin/prose-pty.py     runs hx in a pty for the editor pane
-bin/lib/             CSS, and the conflict, event, conversation, session and theme modules,
-                     and for diff reviews the patch, diff source and review modules
+bin/lib/             CSS, and the conflict, event, conversation, session, theme and view modules,
+                     the version log, block diff and changes view modules, and for diff
+                     reviews the patch, diff source and review modules
 ../lib/claude/session.ts
                      inbox socket posting, liveness and config dirs, shared with fleet
 deno.jsonc           import map
@@ -206,6 +210,25 @@ The frame keeps the server's origin, so comments, conversation anchors and Helix
 - **Cursor:** `:ProsePreview` doesn't scroll the page to the nvim cursor.
 - **Links:** a link to a local file opens through `/follow` in the whole tab. A web link opens in a new tab.
 - **Mermaid, embeds and highlighting:** these markdown features don't apply.
+
+## Changes since a version
+
+The ± button, left of the theme button, shows what changed in the doc since one of its saved versions.
+
+**Versions.** The server saves the doc's text at three points:
+
+- when it opens the doc;
+- when you send a comment, message or de-LLM request, as the text you were looking at;
+- when Claude reports `done`, as the text its work left on disk.
+
+A version is saved only when the text differs from the latest one, and unsaved editor text never becomes one. Each doc keeps its last 100 versions in `~/.local/state/prose/`, apart from any repository the doc is in. `prose versions <file>` lists them, and `prose versions <file> <id>` prints one. Neither needs a running server.
+
+**The view.** A toolbar at the top of the page picks the version to compare with. By default it's the version from your last request, so the view shows what changed since you asked. The live text is always the other side, so the view updates as edits land.
+
+- **Rendered** marks the changes in the preview itself. The markdown splits into its top-level blocks, and the blocks of the two versions match up by their source, with whitespace collapsed. An added block gets a green bar. A removed block renders from the old version, struck through, where it was. A block whose old and new versions share at least half their words counts as modified. It gets a yellow bar, with its added words marked and its removed words struck through in place. A changed code block, table, diagram or raw HTML block shows instead as the old block removed and the new block added. **Changes only** folds runs of unchanged blocks, keeping one block of context at each end.
+- **Raw** shows the source's unified diff. An HTML doc has raw mode only.
+
+**Comments.** Comments work in rendered mode as in the preview. A selection's text and context leave out removed text, so they match the file, and the comment carries the compared version as `base`. A selection wholly inside removed text keeps that text and carries the old source as `removed`: the removed block's source, or the removed words.
 
 ## Following links
 
@@ -247,6 +270,7 @@ curl and the `prose` tools send none of these browser headers, so they pass.
 The server comes from `david-crespo/dotfiles` at the commit in `SOURCE`, under its MIT license. This copy has these changes:
 
 - **Preview-only without Helix:** `prose.ts` checks for `hx` at startup. Without it, the server serves every page preview-only and refuses `/pty`.
+- **Changes since a version:** saved versions, `prose versions` and the changes view. See "Changes since a version".
 - **HTML docs:** `.html` and `.htm` files open as docs, rendered in a script-free iframe served from `/raw/`. See "HTML docs".
 - **Mermaid:** `prose-client.ts` renders `mermaid` fenced blocks as diagrams.
 - **Theme:** `bin/lib/prose/theme.ts` and the buttons that force light or dark. See "Theme" under Concepts.

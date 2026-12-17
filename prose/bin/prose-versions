@@ -1,0 +1,21 @@
+#!/bin/sh
+# Lists a doc's saved versions, one JSON object per line, oldest first, or
+# prints one version's text. prose saves a version when a server opens the
+# doc, when the user sends a request, and when the agent reports done. It
+# reads the version log from prose's state directory, so no server needs to
+# be running.
+#
+#   prose versions <file>        id, ts, reason, requestIds and note
+#   prose versions <file> <id>   that version's text, such as v3
+set -eu
+file="${1:?usage: prose versions <file> [<id>]}"
+real=$(realpath "$file" 2>/dev/null) || { echo "prose: no such file: $file" >&2; exit 1; }
+log="${XDG_STATE_HOME:-$HOME/.local/state}/prose/$(printf '%s' "$real" | tr / -).versions.jsonl"
+[ -f "$log" ] || { echo "prose: no versions saved for $real" >&2; exit 1; }
+if [ $# -ge 2 ]; then
+  jq -e --arg id "$2" 'select(.id == $id)' "$log" > /dev/null ||
+    { echo "prose: no version $2 of $real" >&2; exit 1; }
+  jq -rj --arg id "$2" 'select(.id == $id) | .text' "$log"
+else
+  jq -c 'del(.text)' "$log"
+fi

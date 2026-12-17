@@ -70,3 +70,18 @@ Deno.test("validates payloads and does not persist unknown activity targets", ()
     await rejects(() => log.append(activity("start", ["missing"])), 404)
     assert(log.events.length === 0)
   }))
+
+Deno.test("a comment from the changes view keeps its base version and removed text", async () => {
+  const c = parseUser({
+    kind: "comment",
+    text: "put this back",
+    selection: "gone",
+    base: "v3",
+    removed: "This paragraph goes away.",
+  })
+  assert(c.base === "v3" && c.removed === "This paragraph goes away.")
+  const plain = parseUser({ kind: "comment", text: "x", selection: "y" })
+  assert(plain.base === undefined && plain.removed === undefined)
+  await rejects(() => parseUser({ kind: "comment", text: "x", selection: "y", base: "v 3" }), 400)
+  await rejects(() => parseUser({ kind: "comment", text: "x", selection: "y", removed: "r".repeat(4001) }), 400)
+})

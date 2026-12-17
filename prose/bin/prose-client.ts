@@ -17,6 +17,7 @@ import { Conversation } from "./lib/prose/conversation.ts"
 import { findConflictEnd, parseConflict } from "./lib/prose/conflict.ts"
 import { Theme } from "./lib/prose/theme.ts"
 import { setHighlight, type View } from "./lib/prose/view.ts"
+import { Changes } from "./lib/prose/changes.ts"
 // @ts-expect-error no type declarations
 import taskLists from "markdown-it-task-lists"
 import mermaid from "mermaid"
@@ -65,6 +66,7 @@ function connectDoc() {
       docPath = msg.file
       applyDoc(msg.text, !msg.live)
     }
+    if (msg.type === "versions") changes.setVersions(msg.versions)
     if (msg.type === "cursor") scrollToLine(msg.line - 1)
     if (msg.type === "conversation") conversation.receive(msg, msg.replay)
   }
@@ -139,7 +141,11 @@ function initMermaid() {
 }
 initMermaid()
 theme.onChange(() => {
-  if (frame) return // an HTML doc keeps its own colors
+  // an HTML doc keeps its own colors; its raw diff follows the theme
+  if (frame) {
+    if (changes.showingRaw) renderPreview()
+    return
+  }
   initMermaid()
   renderPreview()
 })
@@ -495,9 +501,31 @@ function frontmatterAsCode(text: string) {
   return "```yaml\n" + text.slice(4, end) + "\n```\n" + text.slice(end + 5)
 }
 
+// The changes view (lib/prose/changes.ts): its toggle sits left of the
+// theme button, and its toolbar and raw diff at the top of the preview pane
+const changes = new Changes({
+  md,
+  rawOnly: !!frame,
+  query: withFile,
+  themeMode: () => theme.mode,
+  rerender: () => renderPreview(),
+})
+document.body.append(changes.toggle)
+document.getElementById("preview-pane")!.prepend(changes.bar, changes.raw)
+
 function renderPreview() {
+  // null until the base version's text loads, which renders again
+  const base = changes.active ? changes.baseText() : null
+  if (changes.showingRaw) {
+    if (base !== null) changes.renderRaw(base, docText ?? "", docPath.split("/").pop() || "doc")
+    pendingFlash = [] // nothing in the raw diff flashes
+    return
+  }
   if (frame) return renderFrame(frame)
   content.innerHTML = md.render(frontmatterAsCode(docText ?? ""))
+  if (base !== null) {
+    changes.decorate(content, frontmatterAsCode(base), frontmatterAsCode(docText ?? ""))
+  }
   markConflictChanges()
   highlightCodeBlocks()
   rewriteLocalMedia()
@@ -786,6 +814,8 @@ type Captured = {
   prefix: string
   suffix: string
   embed?: string
+  base?: string
+  removed?: string
   rect: DOMRect
   range: Range
 }
@@ -812,19 +842,41 @@ function captureSelection(): Captured | null {
     ? range.commonAncestorContainer
     : range.commonAncestorContainer.parentElement
   const embed = frame ? undefined : anchorEl?.closest<HTMLElement>(".gh-embed")?.dataset.src
+  // In the changes view the preview also shows text the file no longer has:
+  // removed blocks and removed words. Selection and context leave it out, so
+  // they match the file. A selection wholly inside removed text keeps it, and
+  // carries the old text in removed.
+  const diffed = changes.active && !frame
+  const inRemoved = diffed ? anchorEl?.closest<HTMLElement>(".diff-removed, .diff-del") : null
+  let selection = diffed && !inRemoved ? currentText(range) : range.toString()
+  // a removed block's old source, or the removed words themselves
+  let removed = inRemoved ? inRemoved.dataset.oldSrc ?? inRemoved.textContent ?? "" : undefined
+  if (diffed && !inRemoved && !selection.trim()) {
+    selection = range.toString()
+    removed = selection
+  }
   // A range in the frame measures from the frame's viewport
   const rect = range.getBoundingClientRect()
   const offset = frame?.getBoundingClientRect()
   return {
-    selection: range.toString(),
+    selection,
     embed,
-    prefix: before.toString().slice(-60),
-    suffix: after.toString().slice(0, 60),
+    ...(diffed ? { base: changes.baseId ?? undefined } : {}),
+    ...(removed ? { removed: removed.slice(0, 2000) } : {}),
+    prefix: (diffed ? currentText(before) : before.toString()).slice(-60),
+    suffix: (diffed ? currentText(after) : after.toString()).slice(0, 60),
     rect: offset
       ? new DOMRect(rect.x + offset.x, rect.y + offset.y, rect.width, rect.height)
       : rect,
     range: range.cloneRange(),
   }
+}
+
+// A range's text without the changes view's removed text and fold buttons
+function currentText(range: Range) {
+  const fragment = range.cloneContents()
+  for (const el of fragment.querySelectorAll(".diff-del, .diff-removed, .diff-fold")) el.remove()
+  return fragment.textContent ?? ""
 }
 
 let captured: Captured | null = null
@@ -890,10 +942,10 @@ async function submit(kind: "comment" | "dellm") {
   if (!captured || selectionSending) return
   const text = commentText.value.trim() || undefined
   if (kind === "comment" && !text) return
-  const { selection, prefix, suffix, embed } = captured
+  const { selection, prefix, suffix, embed, base, removed } = captured
   selectionSending = true
   try {
-    const result = await conversation.send({ kind, text, selection, prefix, suffix, embed })
+    const result = await conversation.send({ kind, text, selection, prefix, suffix, embed, base, removed })
     hidePopover()
     window.getSelection()?.removeAllRanges()
     showToast(result.agentConnected ? "Comment sent" : "Comment saved · no agent connected")

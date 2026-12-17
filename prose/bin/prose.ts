@@ -82,6 +82,7 @@ function page(title: string, previewOnly: boolean, html: boolean) {
 <link rel="stylesheet" href="/github-markdown.css">
 <link rel="stylesheet" href="/xterm.css">
 <link rel="stylesheet" href="/conversation.css">
+<link rel="stylesheet" href="/changes.css">
 <style>
   body { margin: 0; background-color: #ffffff; }
   @media (prefers-color-scheme: dark) { body { background-color: #0d1117; } }
@@ -588,10 +589,11 @@ await new Command()
     await Deno.stat(file) // fail fast on bad path
 
     const binDir = dirname(await Deno.realPath(fromFileUrl(import.meta.url)))
-    const [markdownCss, xtermCss, conversationCss, hxConfig] = await Promise.all([
+    const [markdownCss, xtermCss, conversationCss, changesCss, hxConfig] = await Promise.all([
       Deno.readTextFile(join(binDir, "lib", "github-markdown.min.css")),
       Deno.readTextFile(join(binDir, "lib", "xterm.css")),
       Deno.readTextFile(join(binDir, "lib", "prose", "conversation.css")),
+      Deno.readTextFile(join(binDir, "lib", "prose", "changes.css")),
       writeHelixConfig(),
     ])
     const hasHelix = await hxInstalled()
@@ -691,8 +693,8 @@ await new Command()
           headers: { "content-type": "text/javascript; charset=utf-8" },
         })
       }
-      if (pathname === "/conversation.css") {
-        return new Response(conversationCss, {
+      if (pathname === "/conversation.css" || pathname === "/changes.css") {
+        return new Response(pathname === "/changes.css" ? changesCss : conversationCss, {
           headers: { "content-type": "text/css; charset=utf-8" },
         })
       }
@@ -854,6 +856,17 @@ await new Command()
       // Every open file, for prose pending and prose port
       if (pathname === "/docs") {
         return Response.json((await docs.all()).map((doc) => doc.file))
+      }
+      // A doc's saved versions (see lib/prose/versions.ts): the list without
+      // their text, or one version's text by ?id=
+      if (pathname === "/versions" && req.method === "GET") {
+        const doc = await docFor(searchParams)
+        if (doc instanceof Response) return doc
+        const id = searchParams.get("id")
+        if (!id) return Response.json(doc.versions.list())
+        const version = doc.versions.get(id)
+        if (!version) return new Response(`no version ${id}`, { status: 404 })
+        return new Response(version.text, { headers: { "content-type": "text/plain; charset=utf-8" } })
       }
       if (pathname === "/activity" && req.method === "GET") {
         const doc = await docFor(searchParams)

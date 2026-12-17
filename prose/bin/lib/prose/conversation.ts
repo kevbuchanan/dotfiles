@@ -290,7 +290,14 @@ export class Conversation {
     const doc = view.root.ownerDocument
     const needle = event.selection!
     const nodes: Text[] = []
-    const walker = doc.createTreeWalker(view.root, NodeFilter.SHOW_TEXT)
+    // The changes view also shows removed text, which only a comment on
+    // removed text quotes
+    const walker = doc.createTreeWalker(view.root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        !event.removed && node.parentElement?.closest(".diff-del, .diff-removed, .diff-fold")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    })
     while (walker.nextNode()) nodes.push(walker.currentNode as Text)
     const text = nodes.map((node) => node.data).join("")
     let offset = text.indexOf(needle)

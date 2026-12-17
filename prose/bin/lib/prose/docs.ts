@@ -8,6 +8,7 @@
 import { basename, dirname, join } from "@std/path"
 import { ActivityLog, type ActivityInput, type UserInput } from "./events.ts"
 import { formatForSession, postToSession, type Session, sessionAlive } from "./session.ts"
+import { VersionLog } from "./versions.ts"
 
 // Single contiguous splice turning oldStr into newStr (common prefix/suffix
 // diff), for describing a disk change to the session compactly.
@@ -44,6 +45,7 @@ export class Doc {
     readonly activity: ActivityLog,
     content: string,
     readonly commentLog: string,
+    readonly versions: VersionLog,
     private readonly ctx: { session: Session | null; port: number },
   ) {
     this.#content = content
@@ -52,14 +54,18 @@ export class Doc {
   static async open(file: string, stateDir: string, ctx: { session: Session | null; port: number }) {
     // One log per file under XDG state, named by its absolute path with
     // slashes flattened, so drafts in versioned directories stay clean.
-    const commentLog = join(stateDir, file.replaceAll("/", "-") + ".comments.jsonl")
+    const stem = join(stateDir, file.replaceAll("/", "-"))
+    const commentLog = stem + ".comments.jsonl"
+    const content = await Deno.readTextFile(file)
     const doc = new Doc(
       file,
       await ActivityLog.open(commentLog, file),
-      await Deno.readTextFile(file),
+      content,
       commentLog,
+      await VersionLog.open(stem + ".versions.jsonl"),
       ctx,
     )
+    await doc.versions.add(content, "open")
     doc.#watch()
     return doc
   }
@@ -86,6 +92,10 @@ export class Doc {
     this.#send(JSON.stringify({ type: "cursor", file: this.file, line }))
   }
 
+  versionsMessage() {
+    return JSON.stringify({ type: "versions", file: this.file, versions: this.versions.list() })
+  }
+
   snapshot(replay: boolean) {
     return JSON.stringify({ ...this.activity.snapshot(sessionAlive(this.ctx.session)), replay })
   }
@@ -103,6 +113,7 @@ export class Doc {
   addClient(ws: WebSocket) {
     this.clients.add(ws)
     ws.send(this.docMessage())
+    ws.send(this.versionsMessage())
     ws.send(this.snapshot(true))
   }
 
@@ -190,6 +201,7 @@ export class Doc {
       const fileEdit = this.#flushFileEdit()
       const held = this.activity.held()
       const event = await this.activity.append(input)
+      await this.#saveVersion("request", [event.id], input.text ?? input.selection)
       const delivered = await this.#deliver(
         [...held.map((e) => JSON.stringify(e)), fileEdit, JSON.stringify(event)]
           .filter((line) => line !== null),
@@ -199,6 +211,14 @@ export class Doc {
       this.#send(this.snapshot(false))
       return { event, delivered }
     })
+  }
+
+  // Saves the file's text as a version, and tells the pages when it is new.
+  // Unsaved editor text is never saved.
+  async #saveVersion(reason: "request" | "done", requestIds: string[], note?: string) {
+    if (await this.versions.add(this.#content, reason, requestIds, note)) {
+      this.#send(this.versionsMessage())
+    }
   }
 
   // Sends held requests on their own, for when the session is back or a new
@@ -213,9 +233,14 @@ export class Doc {
     })
   }
 
+  // A done report saves the text the agent's work left on disk
   postActivity(input: ActivityInput) {
     return this.#mutate(async () => {
       const event = await this.activity.append(input)
+      if (input.phase === "done") {
+        await this.onDiskChange()
+        await this.#saveVersion("done", input.requestIds)
+      }
       this.#send(this.snapshot(false))
       return { event, delivered: false }
     })
