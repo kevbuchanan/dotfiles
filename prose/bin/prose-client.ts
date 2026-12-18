@@ -55,6 +55,8 @@ const withFile = (params: Record<string, string> = {}) =>
 // connect and after every change; the diff against the previous text drives
 // the change flashes.
 let docText: string | null = null
+// set until the first render scrolls to the #section the page opened at
+let hashPending = location.hash.length > 1
 // The doc's absolute path on disk, which an HTML doc's frame loads from
 let docPath = ""
 
@@ -386,6 +388,25 @@ function rewriteLocalMedia() {
   }
 }
 
+// GitHub's heading anchors, so a #section link written for GitHub lands
+// here: the heading's text lowercased, punctuation dropped, each space a
+// hyphen, and repeats numbered -1, -2. A heading's own id wins. Removed
+// words in the changes view don't count, and headings in removed blocks get
+// no id, so an old heading never takes a current one's anchor.
+function addHeadingIds() {
+  const seen = new Map<string, number>()
+  for (const h of content.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
+    if (h.closest(".diff-removed")) continue
+    const text = h.cloneNode(true) as HTMLElement
+    for (const del of text.querySelectorAll(".diff-del")) del.remove()
+    const slug = (text.textContent ?? "").trim().toLowerCase()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-")
+    const n = seen.get(slug) ?? 0
+    seen.set(slug, n + 1)
+    if (!h.id) h.id = n ? `${slug}-${n}` : slug
+  }
+}
+
 // Links to other local files go through /follow, which opens a linked
 // markdown file in this page's server and serves linked media raw. Web
 // links, mail links and in-page #anchors are left alone.
@@ -527,9 +548,16 @@ function renderPreview() {
     changes.decorate(content, frontmatterAsCode(base), frontmatterAsCode(docText ?? ""))
   }
   markConflictChanges()
+  addHeadingIds()
   highlightCodeBlocks()
   rewriteLocalMedia()
   rewriteLocalLinks()
+  // the doc arrives over the websocket after the page loads, too late for
+  // the browser to find a #section the page was opened at
+  if (hashPending && docText !== null) {
+    hashPending = false
+    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
+  }
   hydrateMermaid()
   hydrateEmbeds()
   setHighlight(view(), "pending-comment", null) // ranges are stale after re-render

@@ -238,6 +238,8 @@ A link in a doc to another local markdown or HTML file opens that file in the sa
 - **Media:** an image or video file is served raw through `/local`.
 - **Anything else** gets a "markdown, HTML and media files only" message. Web links, mail links and in-page `#anchors` are left alone.
 
+A markdown doc's headings get GitHub's anchor ids: the heading text lowercased, punctuation dropped, each space a hyphen, and repeats numbered `-1`, `-2`. So `[setup](#setup)` and `other.md#setup` land on the heading, as on GitHub. A heading written in HTML with its own `id` keeps it. The doc arrives after the page loads, so the page scrolls to the URL's `#anchor` after its first render. In the changes view, headings in removed blocks get no id.
+
 Each open doc has its own state: its text and file watcher, its edit notices, its comment log under `~/.local/state/prose/`, its conversation, and its Helix pane. Comments on any doc go to the server's one session, and each event's header names the doc's path and the command to reply:
 
 ```
